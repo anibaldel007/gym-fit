@@ -1,0 +1,341 @@
+# IMPLEMENTATION_PLAN — Fit IA
+
+Plan de implementación por etapas para **Fit IA**, sistema de administración y control de
+acceso para gimnasios. Documento vivo: se actualiza al cerrar cada etapa.
+
+---
+
+## 1. Auditoría inicial del repositorio
+
+Fecha de análisis: 19/11/2026
+
+| Elemento | Estado encontrado |
+| --- | --- |
+| Framework | Next.js 16.4.6 (App Router, Turbopack) |
+| React | 19.3.0 |
+| TypeScript | 5.x, `strict: true` |
+| Estilos | Tailwind CSS 4.3.3 (`@import "tailwindcss"`, sin `tailwind.config`) |
+| UI | shadcn/ui inicializado (`components.json`, estilo `radix-nova`) |
+| Estructura | Solo `app/` en la raíz con la página de ejemplo de create-next-app |
+| Base de datos | No configurada (sin `supabase/`, sin migraciones, sin `.env.local`) |
+| Autenticación | No implementada |
+| Módulos de negocio | Ninguno |
+| Calidad | ESLint 9 + `eslint-config-next`; sin scripts de typecheck |
+
+Conclusión: proyecto vacío a nivel funcional. Todo el sistema Fit IA está por construir.
+
+---
+
+## 2. Decisiones técnicas
+
+1. **Estructura `src/`**: el código se mueve a `src/app`, `src/components`, `src/lib`,
+   `src/services`, `src/actions`, `src/types`, `src/hooks`. Alias `@/*` → `src/*`.
+2. **Server Components por defecto**; `"use client"` solo para interacción (voz,
+   calendario, formularios, tablas interactivas).
+3. **Acceso a datos centralizado** en `src/services/*` (server-only). Ningún componente
+   visual contiene consultas SQL/Supabase.
+4. **Mutaciones** vía Server Actions en `src/actions/*`, validadas con Zod y con
+   verificación de rol en el servidor. Route Handlers solo para exportaciones
+   (CSV), voz/health y futuros endpoints de hardware.
+5. **Reglas críticas en PostgreSQL**: renovaciones de membresía y autorización de acceso
+   se implementan como funciones `SECURITY DEFINER` (RPC) dentro de transacciones, para
+   que el cliente no pueda forzar resultados.
+6. **Timezone**: `America/La_Paz` por defecto, leída desde `gym_config`.
+7. **Seguridad**: RLS activo en todas las tablas; `service_role` solo en scripts
+   administrativos de servidor (creación del primer administrador).
+8. **UI**: shadcn/ui + Lucide + Plus Jakarta Sans. Tema claro/oscuro con tokens CSS,
+   verde de marca `#22c55e`, sidebar oscuro `#0f0f0f`.
+9. **Proxy (ex middleware)**: en Next.js 16 el archivo es `src/proxy.ts` con export
+   `proxy`. Se usa para refrescar la sesión de Supabase y hacer chequeos optimistas de
+   sesión, nunca como única autorización (la autorización real vive en servidor + RLS).
+10. **Cache Components está activado** (`cacheComponents: true` en `next.config.ts`):
+    leer la sesión (`cookies()`) fuera de un `<Suspense>` es error de build. El layout
+    del dashboard usará `export const instant = false` o límites `<Suspense>` con
+    `use cache: private` para el usuario actual; el resto del panel se renderiza por
+    request con datos de Supabase.
+
+---
+
+## 3. Arquitectura objetivo
+
+```
+src/
+  app/
+    (public)/
+      page.tsx                 # Landing
+      login/page.tsx           # Inicio de sesión
+      forgot-password/page.tsx # Recuperación
+    (dashboard)/
+      dashboard/…              # Panel y módulos
+    actions/                   # (opcional) acciones colocalizadas
+    api/                       # Route Handlers (CSV, voz, hardware)
+  components/
+    ui/                        # shadcn/ui
+    layout/                    # Sidebar, Header, Brand
+    landing/                   # Secciones de la landing
+    dashboard/ members/ memberships/ classes/ bookings/ payments/ access-control/ reports/
+  lib/
+    supabase/                  # client.ts, server.ts, admin.ts, session.ts
+    validations/               # esquemas Zod
+    utils/                     # helpers (fechas, moneda, CI, CSV)
+  services/                    # consultas y operaciones de datos (solo servidor)
+  actions/                     # Server Actions por dominio
+  hooks/                       # hooks de cliente (voz, debounce, filtros)
+  types/                       # tipos de dominio y de base de datos
+supabase/
+  migrations/                  # migraciones SQL versionadas
+  seed.sql                     # datos iniciales de desarrollo
+src/proxy.ts                   # Next 16: refresco de sesión + chequeo optimista
+```
+
+---
+
+## 4. Etapas
+
+### ETAPA 1 — Configuración inicial, diseño y landing ✅ completada
+
+**Objetivo:** base técnica y visual lista, sin lógica de negocio.
+
+- [x] Reubicar el proyecto a `src/` y ajustar alias de TypeScript.
+- [x] Inicializar shadcn/ui (estilo radix, Lucide, CSS variables).
+- [x] Instalar dependencias base de UI (Radix, CVA, `cn`, sonner, next-themes, tw-animate).
+- [x] Definir sistema de diseño en `globals.css` (marca, estados, sidebar, gráficos).
+- [x] Cargar Plus Jakarta Sans y metadatos en español (`lang="es"`).
+- [x] Crear estructura de carpetas por dominio.
+- [x] Construir landing pública (hero, funcionalidades, control de acceso, módulos, CTA, footer).
+- [x] Página `/login` informativa: la autenticación se habilita en la Etapa 2 (no simula login).
+- [x] `.env.example`, README y este plan.
+- [x] Verificación final: `npm run lint`, `npm run typecheck`, `npm run build`.
+
+**Criterios de aceptación:** landing responsive y coherente con la identidad Fit IA; sin
+errores de TypeScript, ESLint ni build; sin secretos ni datos ficticios usados como
+sustituto de base de datos.
+
+---
+
+### ETAPA 2 — Supabase, esquema, RLS y autenticación ✅ completada
+
+**Objetivo:** base de datos real, roles y rutas protegidas.
+
+- [x] Instalar `@supabase/supabase-js`, `@supabase/ssr`, `zod`, `react-hook-form`,
+  `@hookform/resolvers`.
+- [x] Clientes `browser` y `server` (con `cookies()`) y `src/proxy.ts` para refrescar
+  la sesión (patrón `updateSession` de `@supabase/ssr`).
+- [x] Migraciones en `supabase/migrations`:
+  1. `gym_users`, `gym_config` + trigger `handle_new_user`.
+  2. `members`, `memberships`, `member_memberships`.
+  3. `payments`, `classes`, `class_sessions`, `bookings`, `access_logs`.
+  4. Índices, `CHECK`, `UNIQUE` (CI, reserva por sesión) y FKs.
+  5. Funciones auxiliares `current_gym_role()`, `is_admin()`, `is_staff()`.
+  6. RLS por rol en todas las tablas + grants endurecidos.
+- [x] Login con email/contraseña (Server Action + validación Zod), logout, recuperación
+  de contraseña (`/forgot-password` + `/reset-password` + `/auth/callback`).
+- [x] Protección: `/dashboard/**` requiere sesión; el layout del panel revalida la
+  sesión en servidor. La restricción por rol se aplicará en cada módulo de la Etapa 3+.
+- [x] Script documentado `npm run create-admin` (solo servidor, `service_role`).
+- [x] `supabase/seed.sql` opcional, sin datos ficticios por defecto.
+- [x] Endurecimiento: `rls_auto_enable()` sin EXECUTE por RPC y trigger
+  `handle_new_user` que solo crea perfiles para cuentas con `app_metadata.role`
+  asignado desde el servidor.
+- [x] Panel base `/dashboard` con datos reales (sesión, configuración y conteos vía RLS),
+  estado de carga (`loading.tsx`) y de error (`error.tsx`).
+- [x] Primer administrador creado con `npm run create-admin` (rol `admin` en
+  `app_metadata`), login verificado contra Supabase Auth y panel `/dashboard` servido con
+  la sesión SSR (HTTP 200 con datos reales vía RLS).
+- [x] Autenticación configurada con `supabase/config.toml` + `supabase config push`:
+  `enable_signup = false`, `minimum_password_length = 8` y
+  `additional_redirect_urls` con `/auth/callback` (localhost y 127.0.0.1). Verificado:
+  `GET /auth/v1/settings` devuelve `disable_signup: true` y un signup anónimo responde
+  `422`.
+- [x] Rutas verificadas: `/`, `/login`, `/forgot-password` responden 200; `/dashboard` y
+  `/dashboard/members` redirigen a `/login` sin sesión.
+- [ ] **Única tarea manual pendiente:** configurar un servidor SMTP en
+  **Authentication → Emails** para que lleguen los correos de recuperación. El flujo
+  `/forgot-password` → `/auth/callback?next=/reset-password` ya está implementado y
+  probado en código, pero sin SMTP el correo no se entrega.
+
+**Verificación final Etapa 2:** `npm run lint`, `npm run typecheck` y `npm run build`
+terminan sin errores; migraciones remotas y locales alineadas (6 migraciones aplicadas).
+
+**Criterios:** login real contra Supabase; rutas privadas redirigen a `/login`; RLS
+verificada con usuarios admin y recepcionista; ningún secreto en el bundle cliente.
+
+---
+
+### ETAPA 3 — Layout del dashboard y módulos base ✅ completada
+
+**Objetivo:** shell del panel + CRUD de miembros y membresías.
+
+- [x] Shell `(dashboard)` con Sidebar fija en escritorio y `Sheet` en móvil, header con
+  usuario/rol y cierre de sesión (`UserMenu`); navegación filtrada por rol. Los módulos
+  aún no implementados aparecen deshabilitados con la etapa en la que llegan (no hay
+  enlaces muertos).
+- [x] `Toaster` (sonner) global; se retiró el header de la Etapa 2 en favor del shell.
+- [x] Dashboard con indicadores reales calculados en la zona horaria del gimnasio:
+  miembros, activos, membresías vencidas, próximas a vencer (7 días), ingresos del mes
+  y del día (solo pagos `paid`), clases programadas de hoy y accesos registrados hoy.
+- [x] Gráficos Recharts: evolución de miembros (últimos 6 meses) e ingresos mensuales;
+  distribución de membresías vigentes. Estados vacíos cuando no hay datos.
+- [x] Actividad reciente: últimos miembros, próximos vencimientos, últimos pagos y
+  últimos accesos.
+- [x] Miembros: listado paginado en servidor (10 por página) con búsqueda por
+  nombre/CI/teléfono y filtros por estado y plan; ordenamiento por columna con TanStack
+  Table v9 (`createColumnHelper.columns`), alta y edición en Dialog con RHF + Zod,
+  activar/desactivar con AlertDialog. La CI se guarda como texto y el error `23505`
+  se muestra en el campo.
+- [x] Perfil del miembro con datos, membresía actual (validada por fechas), historial
+  de membresías, pagos, accesos y reservas.
+- [x] Membresías: tarjetas con precio en Bs, duración, beneficios, estado, miembros
+  asociados y vigentes; alta/edición (solo admin), activar/desactivar y eliminación
+  con confirmación. El borrado con relaciones se bloquea (`23503`) y la UI sugiere
+  desactivar el plan.
+- [x] Reglas: CI obligatorio/único; un plan inactivo no se podrá asignar en la Etapa 5.
+  Las mutaciones revalidan las rutas afectadas y respetan RLS.
+
+- [x] Render por request en todo el panel (`export const instant = false` +
+  `await connection()` como primera operación de cada layout/ruta), de modo que la
+  validación de sesión de Supabase Auth nunca se evalúe durante el prerender estático
+  (error `blocking-prerender-current-time` de `Date.now()`).
+
+**Verificación final Etapa 3:** `npm run lint`, `npm run typecheck` y `npm run build`
+sin errores. Con sesión real: `/dashboard`, `/dashboard/members`,
+`/dashboard/members/[id]`, `/dashboard/memberships` y filtros responden `200`; sin
+sesión `/dashboard` redirige a `/login` (`307`). CRUD real contra Supabase verificado
+(plan crear/editar/desactivar, miembro crear/editar, guard `23503` al borrar un plan
+con suscripción y limpieza de datos de prueba).
+
+**Criterios:** CRUD funcional contra Supabase, validaciones Zod, toasts y AlertDialog,
+estados de carga (Skeleton) y vacíos.
+
+---
+
+### ETAPA 4 — Clases y reservas
+
+- CRUD de clases y programación de sesiones (fecha, hora, capacidad, estado).
+- Calendario (FullCalendar) con vistas día/semana/mes y detalle de sesión.
+- Reservas: crear, cancelar, marcar asistencia; validación de membresía vigente.
+- RPC transaccional para reservar con bloqueo de cupo (`SELECT … FOR UPDATE`) y
+  `UNIQUE (member_id, class_session_id)` contra duplicados.
+- Listado de reservas con filtros por fecha/clase/estado y participantes por sesión.
+
+**Criterios:** no se excede la capacidad ni se duplican reservas bajo concurrencia;
+la UI refleja cupos reales.
+
+---
+
+### ETAPA 5 — Pagos manuales y renovaciones
+
+- Registro de pagos (efectivo, transferencia, POS) con estados `paid`/`pending`.
+- Confirmación de pago pendiente y vínculo con membresía (nueva o renovación).
+- RPC transaccional `confirm_payment_and_renew`:
+  1. pago pendiente → confirmado (una sola vez, idempotente);
+  2. si hay membresía vigente, la nueva inicia al día siguiente de su vencimiento;
+  3. si venció, inicia hoy (zona horaria del gimnasio);
+  4. `end_date = start_date + duration_days`;
+  5. conserva historial.
+- Comprobante imprimible (ruta dedicada con estilos de impresión), montos en Bs.
+- Filtros por fecha/miembro/método y totales diarios/mensuales (solo pagos confirmados).
+
+**Criterios:** un pago pendiente nunca habilita acceso; una confirmación no genera dos
+renovaciones.
+
+---
+
+### ETAPA 6 — Control de acceso por dictado de CI
+
+- Pantalla de recepción a pantalla completa: reloj, botón grande de micrófono, campo CI
+  editable, botón verificar y teclado manual de respaldo.
+- Hook `useSpeechRecognition` (Web Speech API, `es-BO` → fallback `es-ES`) con detección
+  de soporte y manejo de permisos/errores.
+- Parser de números dictados en español (unidades, decenas, centenas, "mil") a dígitos,
+  solo cuando la interpretación es inequívoca.
+- RPC `verify_access(ci, method)` `SECURITY DEFINER`:
+  valida rol, busca miembro, evalúa membresía vigente y plan activo con timezone del
+  gimnasio, registra en `access_logs` (sin CI completo) y devuelve decisión/motivo/datos
+  mínimos.
+- Pantalla de resultado permitido/denegado con motivos exactos del contrato.
+- Base preparada para hardware futuro (interfaz de evento de apertura desacoplada, sin
+  simular apertura de puerta).
+
+**Criterios:** el cliente no puede alterar la decisión; todos los intentos quedan
+registrados; el flujo funciona sin reconocimiento de voz.
+
+---
+
+### ETAPA 7 — Historial de accesos, reportes y configuración
+
+- Historial con filtros (fecha, miembro, resultado, método) y estadísticas del día.
+- Módulo de reportes: 11 reportes del contrato, filtros por rango de fechas, tablas +
+  gráficos y exportación CSV vía Route Handler (con verificación de sesión/rol).
+- Configuración del gimnasio (nombre, dirección, teléfono, email, timezone, horarios),
+  editable solo por admin.
+- Gestión de usuarios (admin): crear recepcionista, cambiar rol, activar/desactivar.
+
+**Criterios:** reportes calculados con datos reales; CSV correcto; configuración aplicada
+a las validaciones de fecha.
+
+---
+
+### ETAPA 8 — Pruebas, endurecimiento y documentación
+
+- Revisión completa de CRUD, permisos, RLS e IDOR.
+- Pruebas manuales guiadas de cada flujo (incluye renovaciones y accesos).
+- Responsive en móvil/tablet, accesibilidad básica (foco, labels, contraste).
+- Optimización de consultas e índices; skeletons y estados de error.
+- README final (instalación, migraciones, primer admin, scripts) y cierre del plan.
+
+**Criterios:** todos los criterios de calidad del `AGENTS.md` §22 cumplidos, sin errores
+de lint/TypeScript/build.
+
+---
+
+## 5. Modelo de datos (resumen)
+
+| Tabla | Notas clave |
+| --- | --- |
+| `gym_users` | `id` = `auth.users.id`, rol `admin`/`receptionist` |
+| `gym_config` | fila única, timezone `America/La_Paz`, horarios |
+| `members` | `ci` texto único, `status` activo/inactivo |
+| `memberships` | precio `numeric`, `duration_days`, `benefits[]`, `is_active` |
+| `member_memberships` | historial; `status` active/pending/expired/cancelled |
+| `payments` | métodos cash/transfer/pos, estados paid/pending |
+| `classes` / `class_sessions` | sesiones con fecha, hora, capacidad y estado |
+| `bookings` | único por (miembro, sesión), estados confirmed/cancelled/attended |
+| `access_logs` | decisión, motivo, método, usuario; sin CI completo |
+
+Reglas transversales: UUID PK, `created_at` timestamptz, FKs explícitas, `CHECK` en
+estados, montos `numeric` no negativos, índices en búsquedas frecuentes.
+
+---
+
+## 6. Convenciones de código
+
+- TypeScript estricto, sin `any`; tipos de dominio en `src/types`.
+- Validaciones Zod compartidas entre formulario y Server Action.
+- Servicios de datos en `src/services` con `import "server-only"` cuando aplique.
+- Errores de Server Action con forma `{ success: false, message, fieldErrors? }`.
+- Montos en Bs: formateador único (`Intl.NumberFormat("es-BO")`).
+- Fechas: helpers con timezone del gimnasio; nunca `new Date()` suelto para reglas de negocio.
+- Componentes: `PascalCase`, archivos `kebab-case` en `components/`.
+
+---
+
+## 7. Comandos de verificación
+
+```bash
+npm run lint        # ESLint
+npm run typecheck   # tsc --noEmit
+npm run build       # build de producción
+```
+
+---
+
+## 8. Riesgos y mitigaciones
+
+| Riesgo | Mitigación |
+| --- | --- |
+| Concurrencia en cupos y renovaciones | RPC transaccionales con locks y constraints únicos |
+| Web Speech API no disponible (Firefox/Safari) | Fallback a ingreso manual siempre visible |
+| Confusión de fechas por timezone | Cálculos con `gym_config.timezone` en el servidor |
+| Escalada de privilegios | Verificación de rol en servidor + RLS, no solo UI |
+| Datos de ejemplo persistentes | Seed solo de planes/config, nunca datos de producción ficticios |

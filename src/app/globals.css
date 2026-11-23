@@ -1,0 +1,223 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Identidad de marca Fit IA */
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.75rem;
+
+  --background: #f6f8f6;
+  --foreground: #0f0f0f;
+
+  --card: #ffffff;
+  --card-foreground: #0f0f0f;
+  --popover: #ffffff;
+  --popover-foreground: #0f0f0f;
+
+  --primary: #22c55e;
+  --primary-foreground: #0b1a10;
+  --secondary: #eef3ef;
+  --secondary-foreground: #14201a;
+  --muted: #eef3ef;
+  --muted-foreground: #5d6a62;
+  --accent: #e5f9ec;
+  --accent-foreground: #0b3d20;
+
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+
+  --border: #e2e8e4;
+  --input: #d9e1db;
+  --ring: #22c55e;
+
+  --brand: #22c55e;
+  --brand-foreground: #0b1a10;
+  --brand-soft: #e5f9ec;
+  --success: #16a34a;
+  --success-foreground: #ffffff;
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+  --info: #0284c7;
+  --info-foreground: #ffffff;
+  --danger: #dc2626;
+  --danger-foreground: #ffffff;
+
+  --chart-1: #22c55e;
+  --chart-2: #0f766e;
+  --chart-3: #65a30d;
+  --chart-4: #0891b2;
+  --chart-5: #4d7c0f;
+
+  /* Sidebar oscuro en ambos temas (identidad deportiva) */
+  --sidebar: #0f0f0f;
+  --sidebar-foreground: #e6ebe7;
+  --sidebar-primary: #22c55e;
+  --sidebar-primary-foreground: #0b1a10;
+  --sidebar-accent: #1a1a1a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #232323;
+  --sidebar-ring: #22c55e;
+}
+
+.dark {
+  --background: #0b0b0b;
+  --foreground: #f4f7f5;
+
+  --card: #131413;
+  --card-foreground: #f4f7f5;
+  --popover: #161716;
+  --popover-foreground: #f4f7f5;
+
+  --primary: #22c55e;
+  --primary-foreground: #0b1a10;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #f4f7f5;
+  --muted: #1a1a1a;
+  --muted-foreground: #9aa69f;
+  --accent: #1c2a21;
+  --accent-foreground: #d8f7e3;
+
+  --destructive: #f87171;
+  --destructive-foreground: #1a0a0a;
+
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 14%);
+  --ring: #22c55e;
+
+  --brand: #22c55e;
+  --brand-foreground: #0b1a10;
+  --brand-soft: #14291c;
+  --success: #4ade80;
+  --success-foreground: #06210f;
+  --warning: #fbbf24;
+  --warning-foreground: #241a02;
+  --info: #38bdf8;
+  --info-foreground: #04212e;
+  --danger: #f87171;
+  --danger-foreground: #1a0a0a;
+
+  --chart-1: #22c55e;
+  --chart-2: #2dd4bf;
+  --chart-3: #a3e635;
+  --chart-4: #38bdf8;
+  --chart-5: #86efac;
+
+  --sidebar: #0f0f0f;
+  --sidebar-foreground: #e6ebe7;
+  --sidebar-primary: #22c55e;
+  --sidebar-primary-foreground: #0b1a10;
+  --sidebar-accent: #1a1a1a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #232323;
+  --sidebar-ring: #22c55e;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-heading tracking-tight;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--brand) 35%, transparent);
+    color: var(--foreground);
+  }
+}
+
+/* Fondo con retícula sutil para secciones oscuras */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 5%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 5%) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+/* Degradado de marca reutilizable */
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, #22c55e 0%, #4ade80 45%, #86efac 100%);
+}
+
+@utility text-brand-gradient {
+  background-image: linear-gradient(100deg, #4ade80 0%, #22c55e 45%, #a3e635 100%);
+  background-clip: text;
+  color: transparent;
+}
