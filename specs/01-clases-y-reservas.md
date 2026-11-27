@@ -211,11 +211,11 @@ una vista porque PostgREST no puede embeber una vista sin relación FK declarada
 - [ ] Cancelar una sesión cancela todas sus reservas confirmadas y el toast indica cuántas.
 - [ ] Completar una sesión futura se rechaza; completar una de hoy o pasada funciona.
 - [ ] `/dashboard/bookings` filtra por miembro, clase, estado y rango de fechas, y pagina de 15 en 15.
-- [ ] `src/services/*` no expone datos de reservas a usuarios sin sesión: `/api/class-sessions` responde `401` sin autenticación.
-- [ ] Las tablas `class_sessions` y `bookings` rechazan `INSERT`/`UPDATE`/`DELETE` directos con la clave pública, aun siendo admin.
+- [x] `src/services/*` no expone datos de reservas a usuarios sin sesión: `/api/class-sessions` responde `401` sin autenticación.
+- [x] Las tablas `class_sessions` y `bookings` rechazan `INSERT`/`UPDATE`/`DELETE` directos con la clave pública, aun siendo admin.
 - [ ] Un recepcionista no puede programar ni cancelar sesiones aunque fuerce la petición: `save_class_session` lanza `insufficient_privilege`.
 - [ ] `node scripts/check-booking-concurrency.mjs` con N contendientes por una plaza devuelve exactamente 1 `booked` y N-1 `capacity_full`.
-- [ ] `npm run lint`, `npm run typecheck` y `npm run build` terminan sin errores.
+- [x] `npm run lint`, `npm run typecheck` y `npm run build` terminan sin errores.
 
 ---
 
@@ -281,3 +281,61 @@ una vista porque PostgREST no puede embeber una vista sin relación FK declarada
 - Integración de la reserva con el control de acceso físico.
 
 Cada uno de esos puntos, si llega, va en su propia spec.
+
+---
+
+## Resultado de verificación
+
+> Informe de verificación · 2026-11-26 · rama `spec-01-clases-y-reservas` · commit `ab043f0`
+> Comandos ejecutados: `npm run lint`, `npm run typecheck`, `npm run build`,
+> `curl` contra `http://127.0.0.1:3123/api/class-sessions`, consultas SQL de solo
+> lectura vía Supabase MCP (`information_schema`, `pg_proc`, `pg_constraint`).
+> No se modificó la base de datos remota ni se ejecutaron migraciones.
+
+| # | Criterio | Resultado | Evidencia |
+| --- | --- | --- | --- |
+| 1 | `/dashboard/classes` abre con pestañas y datos reales | BLOQUEADO (solo estático) | `src/app/(dashboard)/dashboard/classes/page.tsx:26-34` consulta `getClassesCatalog`, `getUpcomingSessions` y `getClassOptions`; `src/components/classes/classes-tabs.tsx:15-24` define «Calendario» y «Clases». Sin credenciales no se abrió la ruta autenticada; sin sesión `/dashboard/classes` responde `307` a `/login` (curl). |
+| 2 | Admin crea, edita, activa y desactiva una clase; cambios sin recarga manual | BLOQUEADO (solo estático) | `src/actions/classes.ts:30-132` (`saveClass`, `setClassActive`) y `:20-23` (`revalidatePath`); `src/components/classes/class-form-dialog.tsx:86-88` y `class-status-alert.tsx:47-53` (`router.refresh`). No se ejecutaron las mutaciones. |
+| 3 | Eliminar clase sin sesiones funciona; con sesiones sugiere desactivar | BLOQUEADO (solo estático) | `src/actions/classes.ts:150-165` (guardia de sesiones) y `:175-179` (error `23503` con sugerencia); `src/components/classes/class-card.tsx:192-194`. La FK `class_sessions_class_id_fkey` es `RESTRICT` en la base remota (consulta a `pg_constraint`). No se ejecutó el borrado. |
+| 4 | Admin programa sesión y aparece en calendario y «Próximas sesiones» | BLOQUEADO (solo estático) | `src/actions/classes.ts:229-276` llama a `save_class_session`; `src/services/classes.ts:197-227` alimenta «Próximas sesiones»; `src/components/classes/classes-calendar.tsx:125-183` carga el rango del calendario. Sin ejecución autenticada. |
+| 5 | Sesión en el pasado devuelve `session_in_past` y la UI lo muestra | BLOQUEADO (solo estático) | `supabase/migrations/20261123195003_class_session_rpcs.sql:90-93` devuelve `session_in_past`; `src/actions/classes.ts:201` lo traduce a mensaje. No se invocó el RPC. |
+| 6 | Sesión fuera del horario devuelve `outside_opening_hours` | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:95-102`; mensaje en `src/actions/classes.ts:202-203`. No se invocó el RPC. |
+| 7 | Repetir `(clase, fecha, hora)` devuelve `slot_taken` y no duplica | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:117-135` captura `unique_violation`; la restricción `class_sessions_unique_slot` existe en `20261120030902_initial_schema.sql:133` y en la base remota. No se intentó una inserción duplicada. |
+| 8 | Editar sesión `scheduled`; `cancelled`/`completed` no editable | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:64-80` devuelve `session_not_editable`; la UI solo muestra «Editar» si `status === "scheduled"` (`src/components/classes/session-detail-dialog.tsx:73-74, 235-240`). No se ejecutó la edición. |
+| 9 | No reducir capacidad por debajo de reservas ocupadas | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:104-115` cuenta reservas no canceladas y devuelve `capacity_below_bookings`. No se ejecutó la edición. |
+| 10 | Calendario con vistas mes/semana/día, locale `es` y colores distinguibles | BLOQUEADO (solo estático) | `src/components/classes/classes-calendar.tsx:39-60` define colores por estado/lleno; `:257-270` registra `dayGridPlugin`, `timeGridPlugin`, `locale={esLocale}` y las tres vistas. No se renderizó en navegador autenticado. |
+| 11 | Clic en evento abre detalle con datos, cupos y participantes reales | BLOQUEADO (solo estático) | `src/components/classes/classes-calendar.tsx:185-191` (`eventClick`); `session-detail-dialog.tsx:110-204`; participantes desde `src/services/bookings.ts:227-261`. Requiere interacción real. |
+| 12 | Ocupación coincide con `capacity - reservas no canceladas` en todas las vistas | BLOQUEADO (solo estático) | `src/services/classes.ts:56-86` cuenta reservas con `.neq("status", "cancelled")`; `:88-108` calcula `bookedCount`; `classes-calendar.tsx:70-103`, `upcoming-sessions.tsx:110-155` y `session-detail-dialog.tsx:67-72` derivan cupos de ese valor. No se comparó contra datos reales en pantalla. |
+| 13 | Reservar miembro con membresía vigente descuenta un cupo de inmediato | BLOQUEADO (solo estático) | `supabase/migrations/20261124021957_booking_rpcs.sql:11-142`; `src/actions/bookings.ts:92-131`; `src/components/bookings/session-participants.tsx:291-301` recarga participantes y revalida. No se creó una reserva. |
+| 14 | Miembro inactivo, sin suscripción o con plan desactivado no puede reservar | BLOQUEADO (solo estático) | Migración `20261124021957_booking_rpcs.sql:67-94` devuelve `member_inactive` o `membership_invalid`; mensajes en `src/actions/bookings.ts:60-72`. No se invocó el RPC con esos casos. |
+| 15 | Reservar dos veces al mismo miembro devuelve `already_booked` | BLOQUEADO (solo estático) | Migración `20261124021957_booking_rpcs.sql:96-106` y `:130-138`; restricción `bookings_unique_member_session` en `20261120030902_initial_schema.sql:146` (también presente en la base remota). No se intentó la segunda reserva. |
+| 16 | Cancelar reserva libera cupo y permite reactivar la misma fila | BLOQUEADO (solo estático) | Migración `20261124021957_booking_rpcs.sql:119-128` reactiva la reserva `cancelled`; `:151-190` implementa `cancel_booking`. No se ejecutó el ciclo cancelar/volver a reservar. |
+| 17 | `set_booking_attendance` solo hoy/pasado y rechaza futuro | BLOQUEADO (solo estático) | Migración `20261124021957_booking_rpcs.sql:201-279`: exige sesión `scheduled`/`completed`, `session_date <= v_today` para marcar y `session_date = v_today` para revertir. No se ejecutó con reservas reales. |
+| 18 | Cancelar sesión cancela reservas y el toast indica cuántas | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:212-221` cancela `confirmed`/`attended` y devuelve `cancelled_bookings`; `src/actions/classes.ts:278-316`; toast en `session-detail-dialog.tsx:89-97`. No se canceló una sesión real. |
+| 19 | Completar sesión futura se rechaza; hoy o pasada funciona | BLOQUEADO (solo estático) | Migración `20261123195003_class_session_rpcs.sql:203-206` devuelve `session_in_future`; la UI solo habilita «Completar» con `session_date <= today` (`session-detail-dialog.tsx:75-78`). No se ejecutó el cambio de estado. |
+| 20 | `/dashboard/bookings` filtra por miembro, clase, estado y fechas; pagina de 15 | BLOQUEADO (solo estático) | `src/app/(dashboard)/dashboard/bookings/page.tsx:67-142`; `src/services/bookings.ts:22` (`BOOKINGS_PAGE_SIZE = 15`) y `:133-221`; `src/components/bookings/bookings-filters.tsx:118-255`. No se navegó con sesión real. |
+| 21 | `/api/class-sessions` responde `401` sin autenticación | PASS (verificado) | `src/app/api/class-sessions/route.ts:12-20` devuelve `401` si `getAuthState()` es `unauthenticated`. Ejecutado con `npm start -p 3123` y `curl`: `HTTP/1.1 401 Unauthorized` con `{"error":"Debes iniciar sesión para consultar el calendario."}`. |
+| 22 | `class_sessions` y `bookings` rechazan `INSERT`/`UPDATE`/`DELETE` directos con la clave pública, aun siendo admin | PASS (verificado) | Consulta de solo lectura a `information_schema.role_table_grants`: `authenticated` solo tiene `SELECT`, `REFERENCES`, `TRIGGER` y `TRUNCATE` sobre ambas tablas; no tiene `INSERT`, `UPDATE` ni `DELETE`. Coincide con `20261123195003_class_session_rpcs.sql:231` y `20261124021957_booking_rpcs.sql:288`. |
+| 23 | Recepcionista no puede programar ni cancelar sesiones aunque fuerce la petición | BLOQUEADO (solo estático) | `20261123195003_class_session_rpcs.sql:44-46` y `:164-166` lanzan `insufficient_privilege` si `is_admin()` es falso; la definición remota de `is_admin()` lee `gym_users.role` por `auth.uid()`. No se dispone de credenciales de recepcionista para forzar la petición. |
+| 24 | `node scripts/check-booking-concurrency.mjs` devuelve 1 `booked` y N-1 `capacity_full` | BLOQUEADO (solo estático) | `scripts/check-booking-concurrency.mjs:574-639` implementa N peticiones simultáneas y valida `booked === 1`, `capacity_full === N-1` y una sola reserva viva; documentado en `README.md:199-217`. No se ejecutó porque requiere credenciales reales y crea datos de prueba en la base remota. `IMPLEMENTATION_PLAN.md:253-255` afirma una ejecución previa con 10 contendientes, pero no es reproducible en esta sesión. |
+| 25 | `npm run lint`, `npm run typecheck` y `npm run build` sin errores | PASS (verificado) | Los tres comandos terminaron con código 0: ESLint sin salida, `tsc --noEmit` sin errores y `next build` con «Compiled successfully in 8.6s», TypeScript finalizado y `/api/class-sessions`, `/dashboard/classes` y `/dashboard/bookings` como rutas dinámicas (`ƒ`). |
+
+**Resumen:** 3 PASS · 0 FAIL · 22 BLOQUEADOS sobre 25 criterios.
+
+**Context7:** `/vercel/next.js` (proyecto 16.4.6; Context7 sirvió documentación actual al no tener indexada esa versión) para Route Handlers con verificación de sesión y `revalidatePath` en Server Actions; `/supabase/ssr` 0.12.7 para `createServerClient` con `getAll`/`setAll` y `getClaims`; `/supabase/supabase` (proyecto `@supabase/supabase-js` 2.119.2) para `rpc()` y `maybeSingle()`; `/reactjs/react.dev` (proyecto React 19.3.0; documentación actual) para `useTransition` con Server Actions y debounce con `useEffect`.
+
+**Pendientes para desbloquear:**
+1. Abrir `/dashboard/classes` y `/dashboard/bookings` con una sesión real de admin y otra de recepcionista, con datos reales, y comprobar pestañas, calendario, colores, detalle, ocupación, filtros y paginación (criterios 1, 2, 4, 10, 11, 12, 20).
+2. Ejecutar los flujos de mutación con un admin: crear/editar/activar/desactivar/eliminar clase, programar sesión pasada/fuera de horario/duplicada, editar sesión, bajar capacidad, cancelar/completar sesión (criterios 2, 3, 5–9, 18, 19).
+3. Ejecutar reservas reales: membresía vigente, miembro inactivo, sin suscripción, plan desactivado, duplicado, cancelar y volver a reservar, asistencia y reversión (criterios 13–17).
+4. Ejecutar `CONCURRENCY_EMAIL=... CONCURRENCY_PASSWORD=... npm run check-booking-concurrency -- --contenders 10` y conservar la salida (criterio 24).
+5. Forzar `save_class_session` y `set_class_session_status` con una cuenta recepcionista y confirmar `insufficient_privilege` (criterio 23).
+
+**Herramientas añadidas tras la verificación (2026-11-27):**
+
+- `npm run verify:classes-bookings` automatiza los criterios de backend (3, 5–9, 12–19, 20 en su capa de datos, 21, 22, 23 y el hardening `H1`). Los criterios de interfaz (1, 2, 10, 11), la concurrencia (24) y los comandos de calidad (25) quedan como `MANUAL` porque requieren navegador o procesos externos.
+- `supabase/migrations/20261127103000_harden_anon_execute_and_truncate.sql` revoca `EXECUTE` de `anon` sobre las RPC y `TRUNCATE` de `authenticated` sobre las tablas. Está pendiente de `db push`; hasta aplicarla, el script marca `H1` como fallo.
+
+**Observaciones de seguridad (no son fallos de los criterios):**
+- La consulta de privilegios muestra que `anon` conserva `EXECUTE` sobre las cinco RPC. Las funciones validan `is_admin()`/`is_staff()` y lanzan `insufficient_privilege` sin sesión, pero conviene revocar `EXECUTE` de `anon` como defensa en profundidad.
+- `authenticated` conserva `TRUNCATE` sobre `class_sessions` y `bookings`. PostgREST no expone `TRUNCATE`, pero es un privilegio que podría eliminarse si no se usa.

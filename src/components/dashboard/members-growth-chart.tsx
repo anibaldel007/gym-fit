@@ -40,29 +40,37 @@ export function MembersGrowthChart({ data }: MembersGrowthChartProps) {
               <stop offset="100%" stopColor="#22c55e" stopOpacity={0.02} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8e4" vertical={false} />
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke="var(--border)"
+            vertical={false}
+          />
           <XAxis
             dataKey="month"
             tickLine={false}
             axisLine={false}
-            tick={{ fontSize: 11, fill: "#5d6a62" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             dy={6}
           />
           <YAxis
             allowDecimals={false}
             tickLine={false}
             axisLine={false}
-            tick={{ fontSize: 11, fill: "#5d6a62" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             width={44}
           />
           <Tooltip
             cursor={{ stroke: "#22c55e", strokeOpacity: 0.25 }}
             contentStyle={{
               borderRadius: 10,
-              border: "1px solid #e2e8e4",
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
               fontSize: 12,
               boxShadow: "0 8px 24px -12px rgba(15,15,15,0.25)",
             }}
+            itemStyle={{ color: "var(--popover-foreground)" }}
+            labelStyle={{ color: "var(--muted-foreground)" }}
             formatter={(value, name) => [
               String(value),
               name === "total" ? "Miembros totales" : "Nuevos",

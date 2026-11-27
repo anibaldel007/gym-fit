@@ -101,3 +101,74 @@ export function formatDateTime(
     timeZone,
   }).format(date);
 }
+
+/**
+ * Hora en formato HH:MM para `<input type="time">` y etiquetas.
+ * Postgres devuelve las columnas `time` como HH:MM:SS.
+ */
+export function formatTimeValue(value: string | null | undefined): string {
+  if (!value) {
+    return "";
+  }
+
+  return value.slice(0, 5);
+}
+
+/**
+ * Inicio de una sesión como fecha/hora local del gimnasio, sin sufijo de zona
+ * (`YYYY-MM-DDTHH:MM`). Sirve para FullCalendar y para comparar con la hora
+ * local del navegador sin conversiones implícitas a UTC.
+ */
+export function sessionStartsAt(
+  sessionDate: string | null | undefined,
+  startTime: string | null | undefined,
+): string {
+  const date = formatISODateInput(sessionDate);
+  const time = formatTimeValue(startTime);
+
+  if (!date || !time) {
+    return "";
+  }
+
+  return `${date}T${time}`;
+}
+
+/**
+ * Fin de una sesi├│n como fecha/hora local del gimnasio (`YYYY-MM-DDTHH:MM`).
+ * Suma la duraci├│n al inicio; si cruza la medianoche avanza el d├Ła.
+ */
+export function sessionEndsAt(
+  sessionDate: string | null | undefined,
+  startTime: string | null | undefined,
+  durationMinutes: number,
+): string {
+  const start = sessionStartsAt(sessionDate, startTime);
+  const date = formatISODateInput(sessionDate);
+  const time = formatTimeValue(startTime);
+
+  if (!start || !date || !time || !Number.isFinite(durationMinutes)) {
+    return "";
+  }
+
+  const [hours, minutes] = time.split(":").map(Number);
+  const total = hours * 60 + minutes + Math.max(0, Math.round(durationMinutes));
+  const dayOffset = Math.floor(total / 1440);
+  const endMinutes = total % 1440;
+  const endDate =
+    dayOffset > 0 ? addDaysISO(date, dayOffset) : date;
+  const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(
+    endMinutes % 60,
+  ).padStart(2, "0")}`;
+
+  return `${endDate}T${endTime}`;
+}
+
+/** Fecha ISO (YYYY-MM-DD) sin validar rangos; devuelve "" si no es usable. */
+function formatISODateInput(value: string | null | undefined): string {
+  if (!value) {
+    return "";
+  }
+
+  const date = value.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+}

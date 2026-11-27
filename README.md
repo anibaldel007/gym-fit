@@ -156,6 +156,94 @@ Medidas implementadas en las etapas 2 y 3:
   Supabase Auth no se evalúa durante el prerender estático de Next.js 16
   (Cache Components).
 
+## Clases y reservas
+
+Implementado en la Etapa 4 (ver `specs/01-clases-y-reservas.md`).
+
+- `/dashboard/classes` — pestañas **Calendario** y **Clases**. El calendario
+  (FullCalendar v7, locale `es`) ofrece vistas de mes, semana y día, colorea las
+  sesiones por estado y ocupación y abre el detalle al hacer clic en un evento.
+  El detalle muestra cupos reales, participantes y acciones de reserva, asistencia,
+  edición, cancelación y cierre de la sesión.
+- `/dashboard/bookings` — listado paginado (15 por página) con búsqueda por miembro
+  y filtros por clase, estado y rango de fechas. Sin fechas se muestran las sesiones
+  de hoy y los próximos 29 días.
+- El administrador crea y edita el catálogo de clases y programa sesiones; ambos
+  roles (admin y recepcionista) consultan, reservan, cancelan y marcan asistencia.
+
+### Reglas de negocio
+
+- Solo se reserva en sesiones `scheduled` de clases activas que aún no han
+  comenzado, con una suscripción `active`, plan `is_active` y fecha actual dentro
+  de `start_date`/`end_date` (zona horaria de `gym_config`).
+- El cupo ocupado es la cantidad de reservas con estado distinto de `cancelled`.
+  Cancelar una reserva libera el cupo y volver a reservar reactiva la misma fila
+  (el `UNIQUE (member_id, class_session_id)` impide duplicados).
+- Una sesión `scheduled` se puede editar; `cancelled` y `completed` son terminales.
+  La capacidad no puede quedar por debajo de las reservas ocupadas.
+- Cancelar una sesión cancela en cascada sus reservas confirmadas o con asistencia
+  y devuelve cuántas se cancelaron. Completar solo se permite en sesiones de hoy o
+  pasadas.
+- La asistencia (`confirmed → attended`) solo se marca en sesiones de hoy o pasadas
+  y solo se revierte el mismo día de la sesión.
+
+### Escrituras protegidas
+
+Todas las escrituras de `class_sessions` y `bookings` pasan por funciones
+`SECURITY DEFINER` (`save_class_session`, `set_class_session_status`,
+`book_class_session`, `cancel_booking`, `set_booking_attendance`). El rol
+`authenticated` conserva solo `SELECT`: un `INSERT`/`UPDATE`/`DELETE` directo por
+PostgREST se rechaza aunque la cuenta sea administradora. Sin rol `admin` o
+`receptionist`, las funciones lanzan `insufficient_privilege` (`42501`).
+
+### Verificar la concurrencia de reservas
+
+El script `npm run check-booking-concurrency` crea una sesión de capacidad 1, un
+plan y N miembros con membresía vigente, inicia sesión con una cuenta real y lanza
+N llamadas simultáneas a `book_class_session`. Debe devolver exactamente 1 `booked`
+y N-1 `capacity_full`. Al terminar elimina los datos de prueba.
+
+```bash
+CONCURRENCY_EMAIL=admin@fitia.bo \
+CONCURRENCY_PASSWORD='tu-contraseña' \
+  npm run check-booking-concurrency -- --contenders 10
+```
+
+- `--contenders <2–50>`: número de peticiones simultáneas (8 por defecto).
+- `--keep`: conserva los datos de prueba e imprime sus ids para inspeccionarlos.
+- Requiere `SUPABASE_SERVICE_ROLE_KEY` únicamente para preparar y limpiar los datos;
+  el RPC se ejecuta con el token del usuario que inicia sesión.
+- Si el script falla antes de limpiar, revisa los ids impresos y elimina las filas
+  `Prueba concurrencia …` / `Plan concurrencia …` antes de repetirlo.
+
+### Verificar los criterios de la spec de clases y reservas
+
+`npm run verify:classes-bookings` ejercita contra la base real los criterios que no
+se pueden comprobar leyendo el código: contrato de las RPC, cupos, membresías,
+asistencia, cancelaciones, filtros del listado y rechazo de escrituras directas.
+Crea sus propios fixtures y los elimina al terminar.
+
+```bash
+VERIFY_ADMIN_EMAIL=admin@fitia.bo \
+VERIFY_ADMIN_PASSWORD='tu-contraseña' \
+  npm run verify:classes-bookings
+```
+
+- `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD` (opcional): comprueba
+  que un recepcionista recibe `insufficient_privilege` al programar o cancelar
+  sesiones y que sí puede registrar reservas.
+- `--base-url http://localhost:3000`: comprueba que `/api/class-sessions` responde
+  `401` sin sesión. Si el servidor no está levantado, ese criterio se marca omitido.
+- `--keep`: conserva los datos de prueba e imprime sus ids.
+- Requiere `SUPABASE_SERVICE_ROLE_KEY` solo para crear y limpiar los fixtures; las
+  RPC se ejecutan con el token del usuario real.
+- Los criterios de interfaz (pestañas, calendario, clic en un evento) se listan como
+  `MANUAL`: el script no abre un navegador.
+
+La migración `20261127103000_harden_anon_execute_and_truncate.sql` revoca `EXECUTE`
+de `anon` sobre las RPC y `TRUNCATE` de `authenticated` sobre las tablas. El script
+marca el criterio `H1` como fallo mientras esa migración no esté aplicada.
+
 ## Scripts
 
 | Comando | Descripción |
@@ -166,6 +254,8 @@ Medidas implementadas en las etapas 2 y 3:
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Verificación de tipos (`tsc --noEmit`) |
 | `npm run create-admin` | Crea o promueve el primer administrador |
+| `npm run check-booking-concurrency` | Prueba de concurrencia del cupo de reservas |
+| `npm run verify:classes-bookings` | Verificación end-to-end de clases y reservas |
 
 ## Rutas
 
@@ -180,7 +270,8 @@ Medidas implementadas en las etapas 2 y 3:
 | `/dashboard/members` | Admin y recepcionista | Listado, filtros y alta/edición |
 | `/dashboard/members/[id]` | Admin y recepcionista | Perfil e historiales |
 | `/dashboard/memberships` | Admin y recepcionista (solo admin edita) | Planes y conteos |
-| `/dashboard/classes` y siguientes | Según rol | Etapas 4–7 |
+| `/dashboard/classes` | Admin y recepcionista (solo admin edita) | Calendario, catálogo y sesiones |
+| `/dashboard/bookings` | Admin y recepcionista | Listado de reservas y acciones |
 
 ## Estructura
 
@@ -211,6 +302,7 @@ supabase/
   seed.sql              seed opcional (sin datos ficticios por defecto)
 scripts/
   create-admin.mjs      primer administrador (service_role, solo servidor)
+  check-booking-concurrency.mjs  prueba de concurrencia del cupo
 ```
 
 ## Documentación

@@ -35,28 +35,36 @@ export function RevenueChart({ data }: RevenueChartProps) {
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8e4" vertical={false} />
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke="var(--border)"
+            vertical={false}
+          />
           <XAxis
             dataKey="month"
             tickLine={false}
             axisLine={false}
-            tick={{ fontSize: 11, fill: "#5d6a62" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             dy={6}
           />
           <YAxis
             tickLine={false}
             axisLine={false}
-            tick={{ fontSize: 11, fill: "#5d6a62" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             width={52}
           />
           <Tooltip
             cursor={{ fill: "rgba(34,197,94,0.08)" }}
             contentStyle={{
               borderRadius: 10,
-              border: "1px solid #e2e8e4",
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
               fontSize: 12,
               boxShadow: "0 8px 24px -12px rgba(15,15,15,0.25)",
             }}
+            itemStyle={{ color: "var(--popover-foreground)" }}
+            labelStyle={{ color: "var(--muted-foreground)" }}
             formatter={(value) => [formatCurrencyBs(Number(value)), "Ingresos"]}
           />
           <Bar

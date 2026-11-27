@@ -413,9 +413,48 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      book_class_session: {
+        Args: { p_class_session_id: string; p_member_id: string }
+        Returns: {
+          booking_id: string
+          outcome: string
+        }[]
+      }
+      cancel_booking: {
+        Args: { p_booking_id: string }
+        Returns: {
+          outcome: string
+        }[]
+      }
       current_gym_role: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       is_staff: { Args: never; Returns: boolean }
+      save_class_session: {
+        Args: {
+          p_capacity: number
+          p_class_id: string
+          p_id: string
+          p_session_date: string
+          p_start_time: string
+        }
+        Returns: {
+          outcome: string
+          session_id: string
+        }[]
+      }
+      set_booking_attendance: {
+        Args: { p_attended: boolean; p_booking_id: string }
+        Returns: {
+          outcome: string
+        }[]
+      }
+      set_class_session_status: {
+        Args: { p_id: string; p_status: string }
+        Returns: {
+          cancelled_bookings: number
+          outcome: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

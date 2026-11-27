@@ -209,14 +209,50 @@ estados de carga (Skeleton) y vacíos.
 
 ---
 
-### ETAPA 4 — Clases y reservas
+### ETAPA 4 — Clases y reservas ✅ completada
 
-- CRUD de clases y programación de sesiones (fecha, hora, capacidad, estado).
-- Calendario (FullCalendar) con vistas día/semana/mes y detalle de sesión.
-- Reservas: crear, cancelar, marcar asistencia; validación de membresía vigente.
-- RPC transaccional para reservar con bloqueo de cupo (`SELECT … FOR UPDATE`) y
-  `UNIQUE (member_id, class_session_id)` contra duplicados.
-- Listado de reservas con filtros por fecha/clase/estado y participantes por sesión.
+**Objetivo:** módulo de clases y reservas con calendario, sesiones transaccionales y
+control de cupos bajo concurrencia.
+
+- [x] Migración `20261123195003_class_session_rpcs.sql`: FK
+  `class_sessions.class_id` a `RESTRICT`, `save_class_session` y
+  `set_class_session_status` (`SECURITY DEFINER`, `search_path = ''`), y
+  `REVOKE INSERT/UPDATE/DELETE` de `class_sessions` para `authenticated`.
+- [x] Migración `20261124021957_booking_rpcs.sql`: `book_class_session` (bloqueo de
+  la sesión con `FOR UPDATE` antes de contar), `cancel_booking`,
+  `set_booking_attendance` y `REVOKE INSERT/UPDATE/DELETE` de `bookings`.
+- [x] Catálogo de clases: crear, editar, activar/desactivar y eliminar solo sin
+  sesiones (FK `RESTRICT` + guardia en servidor), con tarjetas y estados reales.
+- [x] Programación de sesiones: fecha, hora y capacidad; validaciones de pasado,
+  horario de apertura/cierre, franja duplicada y capacidad por debajo de las
+  reservas. Cancelar arrastra las reservas vivas y completar exige fecha de hoy o
+  pasada.
+- [x] Calendario FullCalendar v7 en `/dashboard/classes` con vistas mes/semana/día,
+  locale `es`, color por estado y ocupación, y detalle de sesión con participantes
+  y acciones. Endpoint `/api/class-sessions` autenticado y limitado a 62 días.
+- [x] Reservas: búsqueda de miembro por nombre/CI, validación de miembro activo y
+  membresía vigente con plan activo, reactivación de reservas canceladas y rechazo
+  de duplicados. Asistencia y cancelación desde el detalle y desde el listado.
+- [x] `/dashboard/bookings`: filtros por miembro, clase, estado y rango de fechas,
+  paginación de 15, acciones con `AlertDialog` y toasts.
+- [x] Navegación real en el sidebar para ambos roles, skeletons de carga y estados
+  vacíos.
+- [x] Script `npm run check-booking-concurrency` y sección “Clases y reservas” en
+  `README.md`.
+
+**Verificación final Etapa 4:**
+
+- `npm run lint`, `npm run typecheck` y `npm run build` sin errores; `/dashboard/classes`
+  y `/dashboard/bookings` figuran como rutas dinámicas.
+- Contratos SQL comprobados por SQL/PostgREST: rechazos de negocio como `outcome`
+  estable (incluidos `capacity_full`, `already_booked`, `membership_invalid`,
+  `session_in_past`, `outside_opening_hours`, `slot_taken`,
+  `capacity_below_bookings`), escrituras directas rechazadas con `42501` y RPC sin
+  sesión con `401 insufficient_privilege`.
+- `/api/class-sessions` responde `401` sin sesión autenticada.
+- Prueba de concurrencia real con 10 contendientes sobre una sesión de capacidad 1:
+  `1 booked`, `9 capacity_full`, 1 reserva viva en la base y datos de prueba
+  eliminados.
 
 **Criterios:** no se excede la capacidad ni se duplican reservas bajo concurrencia;
 la UI refleja cupos reales.

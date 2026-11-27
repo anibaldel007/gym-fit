@@ -93,6 +93,20 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   attended: "Asistió",
 };
 
+export const CLASS_SESSION_STATUS_LABELS: Record<ClassSessionStatus, string> = {
+  scheduled: "Programada",
+  cancelled: "Cancelada",
+  completed: "Completada",
+};
+
+export function toClassSessionStatus(value: string): ClassSessionStatus {
+  if (value === "cancelled" || value === "completed") {
+    return value;
+  }
+
+  return "scheduled";
+}
+
 export function toBookingStatus(value: string): BookingStatus {
   if (value === "cancelled" || value === "attended") {
     return value;

@@ -6,6 +6,7 @@ import { Menu } from "lucide-react";
 
 import { Brand } from "@/components/layout/brand";
 import { SidebarContent } from "@/components/layout/sidebar-content";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { UserMenu } from "@/components/layout/user-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -73,7 +74,10 @@ export function DashboardShell({ user, gymName, children }: DashboardShellProps)
               </div>
             </div>
 
-            <UserMenu user={user} />
+            <div className="flex items-center gap-1.5">
+              <ThemeToggle />
+              <UserMenu user={user} />
+            </div>
           </div>
         </header>
 

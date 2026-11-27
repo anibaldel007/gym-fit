@@ -62,17 +62,17 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/classes",
     label: "Clases",
     icon: CalendarDays,
-    stage: "Etapa 4",
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/bookings",
     label: "Reservas",
     icon: ClipboardList,
-    stage: "Etapa 4",
     roles: ALL_ROLES,
   },
   {
