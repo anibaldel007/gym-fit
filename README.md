@@ -95,38 +95,41 @@ Se requiere **una** de las dos claves públicas (`PUBLISHABLE_KEY` o `ANON_KEY`)
    límites muy estrictos; la aplicación funciona sin él, pero `/forgot-password` no
    entregará el correo hasta configurarlo.
 
-### Crear el primer administrador
+### Crear usuarios del staff
 
 El registro público está deshabilitado a nivel de producto: los usuarios se crean
-desde el servidor. El primer administrador se crea con un script que usa la clave
-`service_role` **únicamente en tu máquina**:
+desde el servidor. El script usa la clave `service_role` **únicamente en tu máquina**:
 
 ```bash
 # 1) Agrega SUPABASE_SERVICE_ROLE_KEY a .env.local (Settings → API → service_role)
 # 2) Ejecuta el script; la contraseña se solicita de forma oculta
-npm run create-admin
+npm run create-admin                                   # primer administrador
+npm run create-user -- --role receptionist             # recepcionista
 ```
 
 También acepta argumentos:
 
 ```bash
 npm run create-admin -- --email admin@fitia.bo --name "Admin Fit IA"
+npm run create-user -- --role receptionist --email recepcion@fitia.bo --name "Recepción"
 ```
 
 El script:
 
 - crea el usuario en Supabase Auth con `email_confirm: true`;
-- asigna `role: "admin"` en `app_metadata`, que el trigger `handle_new_user`
-  copia a `gym_users`;
-- si el correo ya existe, actualiza la contraseña y promueve el rol a `admin`.
+- asigna `role: "admin"` o `role: "receptionist"` en `app_metadata` y lo guarda en
+  `gym_users` con un `upsert` idempotente (el alta por Admin API no incluye
+  `app_metadata` en el `INSERT` que dispara `handle_new_user`, así que no se
+  depende del trigger);
+- si el correo ya existe, actualiza la contraseña y el rol.
 
-Para ejecutarlo sin interacción puedes definir `ADMIN_EMAIL`, `ADMIN_NAME` y
-`ADMIN_PASSWORD` en `.env.local`; elimina `ADMIN_PASSWORD` después de crear la cuenta.
+Para ejecutarlo sin interacción puedes definir `STAFF_EMAIL`, `STAFF_NAME` y
+`STAFF_PASSWORD` en `.env.local`; elimina `STAFF_PASSWORD` después de crear la cuenta.
 
 > Guarda la contraseña temporal fuera del repositorio y cámbiala en el primer ingreso.
 > El script nunca escribe credenciales en el código ni en Git.
 
-Los recepcionistas se crearán desde `/dashboard/users` en la Etapa 7. Nunca se
+La administración de usuarios desde `/dashboard/users` llegará en la Etapa 7. Nunca se
 permite que un usuario elija su propio rol.
 
 ## Roles y seguridad
@@ -244,6 +247,76 @@ La migración `20261127103000_harden_anon_execute_and_truncate.sql` revoca `EXEC
 de `anon` sobre las RPC y `TRUNCATE` de `authenticated` sobre las tablas. El script
 marca el criterio `H1` como fallo mientras esa migración no esté aplicada.
 
+## Pagos manuales y renovaciones
+
+Implementado en la Etapa 5 (ver `specs/02-pagos-manuales-y-renovaciones.md`).
+
+- `/dashboard/payments` — listado paginado (15 por página) con búsqueda por miembro
+  o CI y filtros por estado, método y rango de fechas. Las tarjetas muestran los
+  ingresos del día, los del mes, lo pendiente por cobrar y la cantidad de pagos del
+  filtro; los totales se calculan en el servidor y solo suman pagos confirmados.
+- Alta y edición de pagos en efectivo, transferencia bancaria y POS físico, con
+  montos en bolivianos (Bs), concepto obligatorio y fecha máxima el día de hoy según
+  la zona horaria del gimnasio.
+- Confirmar un pendiente muestra el período que se activará antes de ejecutar la
+  RPC. Las notas de un pago confirmado solo las edita el administrador y solo el
+  administrador puede eliminar un pendiente (junto con su suscripción pendiente).
+- `/print/payments/[id]` — comprobante imprimible en A4 y sin sidebar, con número
+  correlativo, datos del gimnasio, miembro, plan, período, método y usuario que
+  registró el pago. Lleva marca de agua cuando el pago sigue pendiente.
+- El perfil del miembro abre el diálogo con el miembro preseleccionado y enlaza el
+  comprobante desde el historial de pagos.
+
+### Reglas de negocio
+
+- Un pago `paid` crea en la misma transacción la suscripción `active`, con `paid_at`
+  y `receipt_number` asignados.
+- Un pago `pending` deja la suscripción en `pending`: no habilita reservas ni el
+  control de acceso. Solo `confirm_payment_and_renew` la activa.
+- Confirmar el mismo pago dos veces —incluso en paralelo— devuelve `already_paid` y
+  no crea ni modifica suscripciones.
+- Si el miembro tiene una membresía vigente, la nueva empieza el día siguiente a su
+  `end_date`; si ya venció, empieza hoy en la zona horaria del gimnasio. En ambos
+  casos `end_date = start_date + duration_days` y el historial previo se conserva.
+- Se rechazan fechas futuras, miembros inactivos, planes desactivados y conceptos
+  vacíos. Un plan desactivado después del alta tampoco se puede confirmar.
+
+### Escrituras protegidas
+
+`register_payment`, `confirm_payment_and_renew`, `update_pending_payment`,
+`set_paid_payment_notes` y `delete_pending_payment` son `SECURITY DEFINER` con
+`EXECUTE` solo para `authenticated` y exigen rol `admin` o `receptionist`. El rol
+`authenticated` perdió `INSERT`/`UPDATE`/`DELETE` directo sobre `payments` y
+`member_memberships`: cualquier intento por PostgREST devuelve `42501`. Editar las
+notas de un pago confirmado y eliminar pendientes están reservados al administrador.
+
+### Verificar los criterios de la spec de pagos
+
+`npm run verify:payments` ejercita contra la base real el contrato de las RPC, la
+transaccionalidad del alta, la idempotencia bajo concurrencia, el encadenado de
+períodos, los rechazos de negocio, las escrituras directas y los permisos del
+recepcionista. Crea sus propios fixtures y los elimina al terminar.
+
+```bash
+VERIFY_ADMIN_EMAIL=admin@fitia.bo \
+VERIFY_ADMIN_PASSWORD='tu-contraseña' \
+VERIFY_RECEPTIONIST_EMAIL=recepcion@fitia.bo \
+VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
+  npm run verify:payments -- --base-url http://localhost:3000
+```
+
+- `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD`: comprueba
+  que el recepcionista registra, edita y confirma pagos, pero recibe
+  `insufficient_privilege` al eliminar pendientes o editar notas de confirmados.
+  Sin estas variables los seis chequeos C14 se reportan como `SKIP`.
+- `--base-url`: comprueba que `/print/payments/[id]` redirige a `/login` sin sesión.
+  Si el servidor no está levantado, ese criterio se marca omitido.
+- `--keep`: conserva los datos de prueba e imprime sus ids.
+- Requiere `SUPABASE_SERVICE_ROLE_KEY` solo para crear y limpiar los fixtures; las
+  RPC se ejecutan con el token del usuario real.
+- Los criterios de interfaz (tarjetas, diálogo, comprobante impreso) se listan como
+  `MANUAL`: el script no abre un navegador.
+
 ## Scripts
 
 | Comando | Descripción |
@@ -253,9 +326,11 @@ marca el criterio `H1` como fallo mientras esa migración no esté aplicada.
 | `npm run start` | Servidor de producción |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Verificación de tipos (`tsc --noEmit`) |
-| `npm run create-admin` | Crea o promueve el primer administrador |
+| `npm run create-admin` | Crea o promueve un administrador |
+| `npm run create-user` | Crea o promueve un usuario (`--role admin\|receptionist`) |
 | `npm run check-booking-concurrency` | Prueba de concurrencia del cupo de reservas |
 | `npm run verify:classes-bookings` | Verificación end-to-end de clases y reservas |
+| `npm run verify:payments` | Verificación end-to-end de pagos y renovaciones |
 
 ## Rutas
 
@@ -272,6 +347,8 @@ marca el criterio `H1` como fallo mientras esa migración no esté aplicada.
 | `/dashboard/memberships` | Admin y recepcionista (solo admin edita) | Planes y conteos |
 | `/dashboard/classes` | Admin y recepcionista (solo admin edita) | Calendario, catálogo y sesiones |
 | `/dashboard/bookings` | Admin y recepcionista | Listado de reservas y acciones |
+| `/dashboard/payments` | Admin y recepcionista (solo admin elimina y edita notas) | Pagos, filtros y confirmación |
+| `/print/payments/[id]` | Admin y recepcionista | Comprobante imprimible |
 
 ## Estructura
 
@@ -301,8 +378,10 @@ supabase/
   migrations/           SQL versionado
   seed.sql              seed opcional (sin datos ficticios por defecto)
 scripts/
-  create-admin.mjs      primer administrador (service_role, solo servidor)
+  create-user.mjs       usuarios del staff, admin o recepcionista (service_role, solo servidor)
   check-booking-concurrency.mjs  prueba de concurrencia del cupo
+  verify-classes-bookings.mjs    verificación end-to-end de clases y reservas
+  verify-payments.mjs            verificación end-to-end de pagos y renovaciones
 ```
 
 ## Documentación

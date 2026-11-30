@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 import { getSupabaseEnv } from "./env";
 
-const PROTECTED_PREFIX = "/dashboard";
+const PROTECTED_PREFIXES = ["/dashboard", "/print"];
 const AUTH_ROUTES = new Set(["/login", "/forgot-password"]);
 
 function copySessionState(source: NextResponse, target: NextResponse) {
@@ -56,12 +56,15 @@ export async function updateSession(
   const { data } = await supabase.auth.getClaims();
   const isAuthenticated = Boolean(data?.claims?.sub);
   const { pathname, search } = request.nextUrl;
+  const isProtected = PROTECTED_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix),
+  );
 
-  if (!isAuthenticated && pathname.startsWith(PROTECTED_PREFIX)) {
+  if (!isAuthenticated && isProtected) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";
     redirectUrl.search = "";
-    if (pathname !== PROTECTED_PREFIX && pathname !== `${PROTECTED_PREFIX}/`) {
+    if (pathname !== "/dashboard" && pathname !== "/dashboard/") {
       redirectUrl.searchParams.set("next", `${pathname}${search}`);
     }
 

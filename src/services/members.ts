@@ -2,6 +2,8 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { todayISO } from "@/lib/utils/date";
+import { getGymConfig } from "@/services/gym-config";
+import type { BookableMember, BookableMembership } from "@/types/bookings";
 import type {
   MemberListFilters,
   MemberListItem,
@@ -59,6 +61,7 @@ type PaymentHistoryRow = {
   payment_date: string;
   method: string;
   status: string;
+  receipt_number: number;
 };
 
 type AccessHistoryRow = {
@@ -106,6 +109,7 @@ export type MemberProfile = {
     paymentDate: string;
     method: string;
     status: string;
+    receiptNumber: number;
   }[];
   accessLogs: {
     id: string;
@@ -311,7 +315,7 @@ export async function getMemberProfile(
       .returns<SubscriptionHistoryRow[]>(),
     supabase
       .from("payments")
-      .select("id, concept, amount, payment_date, method, status")
+      .select("id, concept, amount, payment_date, method, status, receipt_number")
       .eq("member_id", memberId)
       .order("payment_date", { ascending: false })
       .limit(20)
@@ -388,6 +392,7 @@ export async function getMemberProfile(
       paymentDate: row.payment_date,
       method: row.method,
       status: row.status,
+      receiptNumber: row.receipt_number,
     })),
     accessLogs: (accessLogs.data ?? []).map((row) => ({
       id: row.id,
@@ -417,6 +422,121 @@ export async function getMemberProfile(
       };
     }),
   };
+}
+
+/** Resultados máximos de la búsqueda de miembro usada al reservar o cobrar. */
+const MEMBER_SEARCH_LIMIT = 8;
+
+/** Longitud mínima del texto de búsqueda antes de consultar Postgres. */
+const MEMBER_SEARCH_MIN_LENGTH = 2;
+
+type SearchPlanEmbed = { name: string; is_active: boolean };
+
+type SearchSubscriptionEmbed = {
+  start_date: string;
+  end_date: string;
+  status: string;
+  memberships: SearchPlanEmbed | SearchPlanEmbed[] | null;
+};
+
+type MemberSearchRow = {
+  id: string;
+  name: string;
+  ci: string;
+  status: string;
+  member_memberships: SearchSubscriptionEmbed[] | null;
+};
+
+function firstEmbed<T>(value: T | T[] | null): T | null {
+  if (!value) {
+    return null;
+  }
+
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+/**
+ * De todas las suscripciones del miembro, devuelve la que explica mejor si
+ * puede reservar: la vigente si existe; si no, la de vencimiento más reciente.
+ */
+function toBookableMembership(
+  subscriptions: SearchSubscriptionEmbed[],
+  today: string,
+): BookableMembership | null {
+  if (subscriptions.length === 0) {
+    return null;
+  }
+
+  const candidates = subscriptions.map((subscription) => {
+    const plan = firstEmbed(subscription.memberships);
+    const status = toMembershipStatus(subscription.status);
+    const planActive = plan?.is_active ?? false;
+
+    return {
+      planName: plan?.name ?? "Plan eliminado",
+      status,
+      startDate: subscription.start_date,
+      endDate: subscription.end_date,
+      planActive,
+      isCurrent:
+        status === "active" &&
+        planActive &&
+        isMembershipWithinRange(
+          subscription.start_date,
+          subscription.end_date,
+          today,
+        ),
+    };
+  });
+
+  const sorted = [...candidates].sort((left, right) =>
+    right.endDate.localeCompare(left.endDate),
+  );
+
+  return sorted.find((membership) => membership.isCurrent) ?? sorted[0] ?? null;
+}
+
+/**
+ * Búsqueda de miembros por nombre o CI con su membresía más relevante.
+ * La comparten el diálogo de reservas y el de pagos para no duplicar consultas.
+ * Incluye miembros inactivos a propósito: la UI explica por qué no pueden
+ * operar y la RPC vuelve a validarlo en el servidor.
+ */
+export async function searchMembersWithMembership(
+  query: string,
+): Promise<BookableMember[]> {
+  const term = sanitizeSearch(query);
+
+  if (term.length < MEMBER_SEARCH_MIN_LENGTH) {
+    return [];
+  }
+
+  const supabase = await createClient();
+  const config = await getGymConfig();
+  const today = todayISO(config?.timezone);
+  const pattern = `%${term}%`;
+
+  const { data, error } = await supabase
+    .from("members")
+    .select(
+      "id, name, ci, status, member_memberships ( start_date, end_date, status, memberships ( name, is_active ) )",
+    )
+    .or(`name.ilike.${pattern},ci.ilike.${pattern}`)
+    .order("name", { ascending: true })
+    .limit(MEMBER_SEARCH_LIMIT)
+    .returns<MemberSearchRow[]>();
+
+  if (error) {
+    throw new Error(`No se pudieron buscar miembros: ${error.message}`);
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    ci: row.ci,
+    status: toMemberStatus(row.status),
+    membership: toBookableMembership(row.member_memberships ?? [], today),
+  }));
 }
 
 export async function getMembershipOptions(): Promise<MembershipOption[]> {

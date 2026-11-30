@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * Crea (o promueve) el primer administrador de Fit IA.
+ * Crea (o promueve) un usuario del staff de Fit IA: administrador o recepcionista.
  *
  * Uso interactivo:
  *   npm run create-admin
+ *   npm run create-user -- --role receptionist
  *
  * Uso con argumentos:
  *   npm run create-admin -- --email admin@fitia.bo --name "Admin Fit IA"
+ *   npm run create-user -- --role receptionist --email recepcion@fitia.bo --name "Recepción"
  *
  * La contraseña se solicita de forma oculta. En entornos no interactivos se
- * puede pasar con la variable de entorno ADMIN_PASSWORD.
+ * puede pasar con la variable de entorno STAFF_PASSWORD (o ADMIN_PASSWORD).
  *
  * Requiere SUPABASE_SERVICE_ROLE_KEY (o SUPABASE_SECRET_KEY) en .env / .env.local.
  * Esta clave nunca debe exponerse en el cliente ni en variables NEXT_PUBLIC_*.
@@ -33,7 +35,12 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
 
-    if (arg === "--email" || arg === "--name" || arg === "--password") {
+    if (
+      arg === "--email" ||
+      arg === "--name" ||
+      arg === "--password" ||
+      arg === "--role"
+    ) {
       values[arg.slice(2)] = argv[index + 1];
       index += 1;
       continue;
@@ -160,17 +167,26 @@ async function main() {
 
   if (args.help === "true") {
     console.log(`
-Fit IA — Crear administrador
+Fit IA — Crear usuario del staff
 
   npm run create-admin
-  npm run create-admin -- --email admin@fitia.bo --name "Admin Fit IA"
+  npm run create-user -- --role receptionist
+  npm run create-user -- --role receptionist --email recepcion@fitia.bo --name "Recepción"
 
+Roles válidos: admin (por defecto) y receptionist.
 La contraseña se solicita de forma oculta (mínimo 8 caracteres).
-También puedes definirla con ADMIN_PASSWORD para automatización.
+También puedes definirla con STAFF_PASSWORD (o ADMIN_PASSWORD) para automatización.
 
-Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
+Variables opcionales: STAFF_EMAIL, STAFF_NAME, STAFF_PASSWORD.
+Alias heredados: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
 `);
     return;
+  }
+
+  const role = (args.role ?? process.env.STAFF_ROLE ?? "admin").trim();
+
+  if (role !== "admin" && role !== "receptionist") {
+    fail(`Rol no válido: ${role}. Usa "admin" o "receptionist".`);
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -191,18 +207,23 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
 
   const email = (
     args.email ??
+    process.env.STAFF_EMAIL ??
     process.env.ADMIN_EMAIL ??
-    (await askText("Correo del administrador: "))
+    (await askText(`Correo del ${role === "admin" ? "administrador" : "recepcionista"}: `))
   )
     .trim()
     .toLowerCase();
   const fullName = (
     args.name ??
+    process.env.STAFF_NAME ??
     process.env.ADMIN_NAME ??
-    (await askText("Nombre completo del administrador: "))
+    (await askText("Nombre completo: "))
   ).trim();
 
-  let password = args.password ?? process.env.ADMIN_PASSWORD;
+  let password =
+    args.password ??
+    process.env.STAFF_PASSWORD ??
+    process.env.ADMIN_PASSWORD;
 
   if (!password) {
     password = await askHidden("Contraseña (mínimo 8 caracteres): ");
@@ -234,7 +255,7 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
 
   if (existing) {
     console.log(
-      `\nEl usuario ${email} ya existe. Se actualizará su acceso y su rol a administrador…`,
+      `\nEl usuario ${email} ya existe. Se actualizará su acceso y su rol a ${role}…`,
     );
 
     const { data, error } = await supabase.auth.admin.updateUserById(
@@ -242,7 +263,7 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
       {
         password,
         email_confirm: true,
-        app_metadata: { ...existing.app_metadata, role: "admin" },
+        app_metadata: { ...existing.app_metadata, role },
         user_metadata: { ...existing.user_metadata, full_name: fullName },
       },
     );
@@ -257,7 +278,7 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
       email,
       password,
       email_confirm: true,
-      app_metadata: { role: "admin" },
+      app_metadata: { role },
       user_metadata: { full_name: fullName },
     });
 
@@ -268,11 +289,13 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
     userId = data.user.id;
   }
 
+  // El alta por Admin API no incluye `app_metadata` en el INSERT que dispara
+  // `handle_new_user`, así que el perfil se asegura aquí, de forma idempotente.
   const { error: profileError } = await supabase.from("gym_users").upsert(
     {
       id: userId,
       full_name: fullName,
-      role: "admin",
+      role,
     },
     { onConflict: "id" },
   );
@@ -284,11 +307,11 @@ Variables opcionales: ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD.
   }
 
   console.log(`
-✔ Administrador listo
+✔ Usuario listo
 
   Correo: ${email}
   Nombre: ${fullName}
-  Rol:    admin
+  Rol:    ${role}
 
 Ya puedes iniciar sesión en /login. Por seguridad, no se muestra la contraseña.
 `);

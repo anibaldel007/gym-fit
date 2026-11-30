@@ -10,6 +10,7 @@ import {
   IdCard,
   Mail,
   Phone,
+  ReceiptText,
   ScanLine,
   Wallet,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import {
   MembershipBadge,
   MemberStatusBadge,
 } from "@/components/members/member-status-badge";
+import { PaymentCreateButton } from "@/components/payments/payment-create-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +44,7 @@ import { formatDateTime, formatISODate, todayISO } from "@/lib/utils/date";
 import { formatCurrencyBs, getInitials } from "@/lib/utils/format";
 import { getGymConfig } from "@/services/gym-config";
 import { getMemberProfile } from "@/services/members";
+import { getActivePlanOptions } from "@/services/payments";
 import {
   ACCESS_METHOD_LABELS,
   BOOKING_STATUS_LABELS,
@@ -100,9 +103,10 @@ export default async function MemberProfilePage({
     notFound();
   }
 
-  const [profile, config] = await Promise.all([
+  const [profile, config, plans] = await Promise.all([
     getMemberProfile(id),
     getGymConfig(),
+    getActivePlanOptions(),
   ]);
 
   if (!profile) {
@@ -159,18 +163,29 @@ export default async function MemberProfilePage({
             </div>
           </div>
 
-          <MemberEditButton
-            member={{
-              id: profile.member.id,
-              name: profile.member.name,
-              ci: profile.member.ci,
-              phone: profile.member.phone,
-              email: profile.member.email,
-              profileImage: profile.member.profile_image,
-              status:
-                profile.member.status === "inactive" ? "inactive" : "active",
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <PaymentCreateButton
+              plans={plans}
+              member={{
+                id: profile.member.id,
+                name: profile.member.name,
+                ci: profile.member.ci,
+              }}
+            />
+
+            <MemberEditButton
+              member={{
+                id: profile.member.id,
+                name: profile.member.name,
+                ci: profile.member.ci,
+                phone: profile.member.phone,
+                email: profile.member.email,
+                profileImage: profile.member.profile_image,
+                status:
+                  profile.member.status === "inactive" ? "inactive" : "active",
+              }}
+            />
+          </div>
         </div>
       </section>
 
@@ -229,7 +244,7 @@ export default async function MemberProfilePage({
             ) : (
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Sin membresía registrada. Las membresías se asignan al registrar
-                un pago confirmado (Etapa 5).
+                un pago y confirmarlo.
               </p>
             )}
           </CardContent>
@@ -354,6 +369,9 @@ export default async function MemberProfilePage({
                     <TableHead>Monto</TableHead>
                     <TableHead>Fecha</TableHead>
                     <TableHead>Estado</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Comprobante</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -381,6 +399,18 @@ export default async function MemberProfilePage({
                         >
                           {PAYMENT_STATUS_LABELS[toPaymentStatus(payment.status)]}
                         </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button asChild variant="ghost" size="sm">
+                          <Link
+                            href={`/print/payments/${payment.id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <ReceiptText aria-hidden="true" />
+                            Comprobante
+                          </Link>
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}

@@ -8,9 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "create-admin": "node scripts/create-admin.mjs",
+    "create-admin": "node scripts/create-user.mjs --role admin",
+    "create-user": "node scripts/create-user.mjs",
     "check-booking-concurrency": "node scripts/check-booking-concurrency.mjs",
-    "verify:classes-bookings": "node scripts/verify-classes-bookings.mjs"
+    "verify:classes-bookings": "node scripts/verify-classes-bookings.mjs",
+    "verify:payments": "node scripts/verify-payments.mjs"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.1.5",
