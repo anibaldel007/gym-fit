@@ -259,18 +259,45 @@ la UI refleja cupos reales.
 
 ---
 
-### ETAPA 5 — Pagos manuales y renovaciones
+### ETAPA 5 — Pagos manuales y renovaciones ✅ completada
 
-- Registro de pagos (efectivo, transferencia, POS) con estados `paid`/`pending`.
-- Confirmación de pago pendiente y vínculo con membresía (nueva o renovación).
-- RPC transaccional `confirm_payment_and_renew`:
-  1. pago pendiente → confirmado (una sola vez, idempotente);
-  2. si hay membresía vigente, la nueva inicia al día siguiente de su vencimiento;
-  3. si venció, inicia hoy (zona horaria del gimnasio);
-  4. `end_date = start_date + duration_days`;
-  5. conserva historial.
-- Comprobante imprimible (ruta dedicada con estilos de impresión), montos en Bs.
-- Filtros por fecha/miembro/método y totales diarios/mensuales (solo pagos confirmados).
+**Objetivo:** registro manual de pagos, confirmación transaccional y renovación de
+membresías encadenando períodos, con comprobante imprimible.
+
+- [x] Migración `20261127120000_payment_schema_and_rpcs.sql`: `receipt_number`,
+  `paid_at`, restricciones e índices; helpers `gym_today`, `expire_stale_memberships`
+  y `next_membership_start`; `register_payment` y `confirm_payment_and_renew`
+  (`SECURITY DEFINER`, `search_path = ''`), con `EXECUTE` solo para `authenticated`
+  y `REVOKE INSERT/UPDATE/DELETE` de `payments` y `member_memberships`.
+- [x] Migración `20261127130000_payment_management_rpcs.sql`:
+  `update_pending_payment`, `set_paid_payment_notes` (solo admin) y
+  `delete_pending_payment` (solo admin, elimina la suscripción pendiente asociada).
+- [x] `/dashboard/payments`: tarjetas de ingresos del día, del mes y pendientes por
+  cobrar; búsqueda por miembro/CI y filtros por estado, método y fechas; paginación
+  de 15 y totales calculados en el servidor sobre pagos confirmados.
+- [x] Alta y edición de pagos con diálogo validado (Zod + React Hook Form), montos en
+  Bs, fecha máxima hoy según la zona del gimnasio y confirmación con `AlertDialog`.
+- [x] Confirmación de pendientes con resumen del período real devuelto por la RPC;
+  notas editables solo por admin en pagos confirmados; borrado de pendientes solo
+  por admin.
+- [x] Comprobante imprimible `/print/payments/[id]` (A4, sin sidebar, marca de agua
+  si está pendiente) enlazado desde el listado y desde el perfil del miembro, que
+  además abre el diálogo con el miembro preseleccionado.
+- [x] Script `npm run verify:payments` y sección “Pagos manuales y renovaciones” en
+  `README.md`.
+
+**Verificación final Etapa 5:**
+
+- `npm run lint`, `npm run typecheck` y `npm run build` sin errores;
+  `/dashboard/payments` y `/print/payments/[id]` figuran como rutas dinámicas.
+- `npm run verify:payments`: 55 PASS · 0 FAIL · 0 SKIP con cuentas reales de admin y
+  recepcionista. Cubre alta pagada/pendiente, rechazo de reserva con pendiente,
+  confirmación, doble confirmación, 5 confirmaciones simultáneas (1 `confirmed` y 4
+  `already_paid`, una sola suscripción), encadenado tras membresía vigente y vencida,
+  rechazos de negocio, inmutabilidad de pagos confirmados, borrado de pendientes,
+  escrituras directas rechazadas con `42501`, permisos del recepcionista, datos del
+  comprobante, filtros y suma de confirmados.
+- `/print/payments/[id]` redirige a `/login` (`307`) sin sesión.
 
 **Criterios:** un pago pendiente nunca habilita acceso; una confirmación no genera dos
 renovaciones.

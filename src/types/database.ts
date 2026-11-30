@@ -354,7 +354,9 @@ export type Database = {
           member_membership_id: string | null
           method: string
           notes: string | null
+          paid_at: string | null
           payment_date: string
+          receipt_number: number
           registered_by: string | null
           status: string
         }
@@ -367,7 +369,9 @@ export type Database = {
           member_membership_id?: string | null
           method: string
           notes?: string | null
+          paid_at?: string | null
           payment_date?: string
+          receipt_number?: number
           registered_by?: string | null
           status?: string
         }
@@ -380,7 +384,9 @@ export type Database = {
           member_membership_id?: string | null
           method?: string
           notes?: string | null
+          paid_at?: string | null
           payment_date?: string
+          receipt_number?: number
           registered_by?: string | null
           status?: string
         }
@@ -426,9 +432,57 @@ export type Database = {
           outcome: string
         }[]
       }
+      confirm_payment_and_renew: {
+        Args: { p_payment_id: string }
+        Returns: {
+          end_date: string
+          member_id: string
+          outcome: string
+          start_date: string
+        }[]
+      }
       current_gym_role: { Args: never; Returns: string }
+      delete_pending_payment: {
+        Args: { p_payment_id: string }
+        Returns: {
+          outcome: string
+        }[]
+      }
+      expire_stale_memberships: {
+        Args: { p_member_id: string; p_today: string }
+        Returns: undefined
+      }
+      gym_today: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       is_staff: { Args: never; Returns: boolean }
+      next_membership_start: {
+        Args: {
+          p_excluded_id: string
+          p_member_id: string
+          p_today: string
+        }
+        Returns: string
+      }
+      register_payment: {
+        Args: {
+          p_amount: number
+          p_concept: string
+          p_member_id: string
+          p_membership_id: string
+          p_method: string
+          p_notes: string
+          p_payment_date: string
+          p_status: string
+        }
+        Returns: {
+          end_date: string
+          member_membership_id: string
+          outcome: string
+          payment_id: string
+          receipt_number: number
+          start_date: string
+        }[]
+      }
       save_class_session: {
         Args: {
           p_capacity: number
@@ -452,6 +506,25 @@ export type Database = {
         Args: { p_id: string; p_status: string }
         Returns: {
           cancelled_bookings: number
+          outcome: string
+        }[]
+      }
+      set_paid_payment_notes: {
+        Args: { p_notes: string; p_payment_id: string }
+        Returns: {
+          outcome: string
+        }[]
+      }
+      update_pending_payment: {
+        Args: {
+          p_amount: number
+          p_concept: string
+          p_method: string
+          p_notes: string
+          p_payment_date: string
+          p_payment_id: string
+        }
+        Returns: {
           outcome: string
         }[]
       }

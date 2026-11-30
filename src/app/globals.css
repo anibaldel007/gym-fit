@@ -263,3 +263,21 @@
 .calendar-shell .fc-session-full {
   font-weight: 600;
 }
+
+/* Impresión: comprobantes en A4, sin fondos del tema oscuro */
+@page {
+  size: A4;
+  margin: 16mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+  }
+
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

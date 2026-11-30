@@ -3,29 +3,24 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { addDaysISO, todayISO } from "@/lib/utils/date";
 import { getGymConfig } from "@/services/gym-config";
+import { searchMembersWithMembership } from "@/services/members";
 import type {
   BookableMember,
-  BookableMembership,
   BookingListFilters,
   BookingListItem,
   BookingsPageResult,
   SessionParticipant,
 } from "@/types/bookings";
 import {
-  isMembershipWithinRange,
   toBookingStatus,
   toClassSessionStatus,
   toMemberStatus,
-  toMembershipStatus,
 } from "@/types/domain";
 
 export const BOOKINGS_PAGE_SIZE = 15;
 
 /** Ventana por defecto del listado: hoy y los 29 días siguientes. */
 const DEFAULT_WINDOW_DAYS = 30;
-
-/** Resultados máximos de la búsqueda de miembro previa a una reserva. */
-const MEMBER_SEARCH_LIMIT = 8;
 
 type MemberEmbed = {
   id: string;
@@ -62,23 +57,6 @@ type ParticipantRow = {
   status: string;
   created_at: string;
   members: MemberEmbed | MemberEmbed[] | null;
-};
-
-type PlanEmbed = { name: string; is_active: boolean };
-
-type SubscriptionEmbed = {
-  start_date: string;
-  end_date: string;
-  status: string;
-  memberships: PlanEmbed | PlanEmbed[] | null;
-};
-
-type MemberSearchRow = {
-  id: string;
-  name: string;
-  ci: string;
-  status: string;
-  member_memberships: SubscriptionEmbed[] | null;
 };
 
 /**
@@ -261,84 +239,11 @@ export async function getSessionParticipants(
 }
 
 /**
- * De todas las suscripciones del miembro, devuelve la que explica mejor si
- * puede reservar: la vigente si existe; si no, la de vencimiento más reciente.
- */
-function toBookableMembership(
-  subscriptions: SubscriptionEmbed[],
-  today: string,
-): BookableMembership | null {
-  if (subscriptions.length === 0) {
-    return null;
-  }
-
-  const candidates = subscriptions.map((subscription) => {
-    const plan = firstEmbed(subscription.memberships);
-    const status = toMembershipStatus(subscription.status);
-    const planActive = plan?.is_active ?? false;
-
-    return {
-      planName: plan?.name ?? "Plan eliminado",
-      status,
-      startDate: subscription.start_date,
-      endDate: subscription.end_date,
-      planActive,
-      isCurrent:
-        status === "active" &&
-        planActive &&
-        isMembershipWithinRange(
-          subscription.start_date,
-          subscription.end_date,
-          today,
-        ),
-    };
-  });
-
-  const sorted = [...candidates].sort((left, right) =>
-    right.endDate.localeCompare(left.endDate),
-  );
-
-  return sorted.find((membership) => membership.isCurrent) ?? sorted[0] ?? null;
-}
-
-/**
  * Búsqueda de miembros por nombre o CI para registrar una reserva.
- * Incluye miembros inactivos a propósito: la UI explica por qué no pueden
- * reservar y el RPC vuelve a validarlo en el servidor.
+ * Delega en el servicio compartido con el diálogo de pagos.
  */
 export async function searchBookableMembers(
   query: string,
 ): Promise<BookableMember[]> {
-  const term = sanitizeSearch(query);
-
-  if (term.length < 2) {
-    return [];
-  }
-
-  const supabase = await createClient();
-  const config = await getGymConfig();
-  const today = todayISO(config?.timezone);
-  const pattern = `%${term}%`;
-
-  const { data, error } = await supabase
-    .from("members")
-    .select(
-      "id, name, ci, status, member_memberships ( start_date, end_date, status, memberships ( name, is_active ) )",
-    )
-    .or(`name.ilike.${pattern},ci.ilike.${pattern}`)
-    .order("name", { ascending: true })
-    .limit(MEMBER_SEARCH_LIMIT)
-    .returns<MemberSearchRow[]>();
-
-  if (error) {
-    throw new Error(`No se pudieron buscar miembros: ${error.message}`);
-  }
-
-  return (data ?? []).map((row) => ({
-    id: row.id,
-    name: row.name,
-    ci: row.ci,
-    status: toMemberStatus(row.status),
-    membership: toBookableMembership(row.member_memberships ?? [], today),
-  }));
+  return searchMembersWithMembership(query);
 }

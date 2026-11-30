@@ -76,10 +76,10 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/payments",
     label: "Pagos",
     icon: Wallet,
-    stage: "Etapa 5",
     roles: ALL_ROLES,
   },
   {
