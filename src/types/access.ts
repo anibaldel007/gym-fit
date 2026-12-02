@@ -14,8 +14,11 @@ export type AccessVerifyInput = {
 export type AccessVerifyResult = {
   decision: AccessDecision;
   reason: AccessReason;
-  logId: string;
+  /** `null` cuando el intento no se registra (duplicado del día). */
+  logId: string | null;
   checkedAt: string;
+  /** Primer ingreso permitido del día; `null` salvo en un duplicado. */
+  firstCheckedAt: string | null;
   memberName: string | null;
   memberCiMasked: string;
   memberPhotoUrl: string | null;

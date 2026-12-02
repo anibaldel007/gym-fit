@@ -46,6 +46,7 @@ export const ACCESS_REASONS = [
   "membership_not_started",
   "membership_expired",
   "no_membership",
+  "already_checked_in",
 ] as const;
 export type AccessReason = (typeof ACCESS_REASONS)[number];
 
@@ -115,6 +116,7 @@ export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
   membership_not_started: "Membresía todavía no vigente",
   membership_expired: "Membresía vencida",
   no_membership: "No existe una suscripción vigente",
+  already_checked_in: "El miembro ya se registró hoy",
 };
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {

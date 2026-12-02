@@ -547,7 +547,8 @@ export type Database = {
         Returns: {
           checked_at: string
           decision: string
-          log_id: string
+          first_checked_at: string
+          log_id: string | null
           member_ci_masked: string
           member_name: string
           member_photo_url: string

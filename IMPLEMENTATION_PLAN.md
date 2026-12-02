@@ -306,8 +306,12 @@ renovaciones.
 
 ### ETAPA 6 — Control de acceso por dictado de CI ✅ completada
 
+**Specs:** `specs/03-control-de-acceso.md` (verificación por CI) y
+`specs/04-un-ingreso-permitido-por-dia.md` (límite de un ingreso diario).
+
 **Objetivo:** identificar al miembro por dictado o tecleo de su CI, autorizar o denegar
-el ingreso en el servidor y dejar registro de cada intento.
+el ingreso en el servidor y dejar registro de cada intento (salvo el duplicado diario,
+ver excepción de la SPEC 04).
 
 - [x] Migración `20261130120000_access_control.sql`: contrato de `access_logs`
   (motivo obligatorio, catálogo cerrado y coherencia con la decisión), índices por
@@ -334,6 +338,16 @@ el ingreso en el servidor y dejar registro de cada intento.
   disponibles para ambos roles.
 - [x] Interfaz `AccessGate` desacoplada para hardware futuro, sin simular aperturas.
 - [x] Script `npm run verify:access` y sección «Control de acceso» en `README.md`.
+- [x] **SPEC 04** — Migración `20261201120000_single_daily_access.sql`: catálogo con
+  `already_checked_in`, índice parcial `access_logs_member_allowed_checked_at_idx` y
+  `verify_access` con `first_checked_at`, bloqueo `for update` del miembro y duplicado
+  devuelto sin insertar fila.
+- [x] **SPEC 04** — Un solo `allowed` por miembro y día del gimnasio. El segundo intento
+  devuelve `denied`/`already_checked_in` con `log_id = null` y la hora del primer
+  ingreso; la membresía gana sobre el duplicado; los intentos denegados no consumen el
+  cupo; dos verificaciones simultáneas dejan una sola fila.
+- [x] **SPEC 04** — Pantalla de duplicado en rojo con «El miembro ya se registró hoy» y
+  «Primer ingreso hoy: HH:MM:SS», y nuevos casos A43–A57/U12 en `verify:access`.
 
 **Verificación final Etapa 6:**
 
@@ -349,7 +363,13 @@ el ingreso en el servidor y dejar registro de cada intento.
   dinámicas.
 
 **Criterios:** el cliente no puede alterar la decisión; todos los intentos quedan
-registrados; el flujo funciona sin reconocimiento de voz.
+registrados salvo el duplicado diario, que la SPEC 04 decidió no auditar; el flujo
+funciona sin reconocimiento de voz.
+
+> **Excepción de la SPEC 04:** el segundo intento del día no se inserta en
+> `access_logs`. Se aparta de `AGENTS.md` §13 y de la SPEC 03 con aprobación humana;
+> el historial y los contadores de denegados no incluyen duplicados. El motivo
+> `already_checked_in` permanece en `access_logs_reason_check` para una spec futura.
 
 ---
 

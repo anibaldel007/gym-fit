@@ -321,7 +321,8 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 
 ## Control de acceso
 
-Implementado en la Etapa 6 (ver `specs/03-control-de-acceso.md`).
+Implementado en la Etapa 6 (ver `specs/03-control-de-acceso.md` y
+`specs/04-un-ingreso-permitido-por-dia.md`).
 
 - `/dashboard/access-control` — pantalla de recepción con reloj en la zona horaria
   del gimnasio, botón grande de micrófono, campo de CI editable, teclado numérico
@@ -338,16 +339,20 @@ Implementado en la Etapa 6 (ver `specs/03-control-de-acceso.md`).
 - El resultado se muestra a pantalla completa en verde o rojo con el motivo exacto,
   los datos mínimos del miembro y una cuenta atrás de 8 segundos. Se puede cerrar
   con «Nuevo ingreso» o con Esc.
+- Si el miembro ya ingresó hoy, el segundo intento se muestra en rojo con «ACCESO
+  DENEGADO», el mensaje «El miembro ya se registró hoy», su nombre, el CI enmascarado
+  y la hora del primer ingreso (`Primer ingreso hoy: HH:MM:SS`).
 
 ### Reglas de seguridad
 
 `verify_access(p_ci, p_method)` es `SECURITY DEFINER` con `EXECUTE` solo para
 `authenticated` y exige rol `admin` o `receptionist`. Normaliza el CI a dígitos,
 evalúa identidad, estado del miembro, suscripción y plan con la zona horaria del
-gimnasio, y registra cada intento en `access_logs` dentro de la misma transacción.
-La precedencia es identidad primero: `invalid_ci`, `ci_not_found`,
+gimnasio, y registra el intento en `access_logs` dentro de la misma transacción.
+La precedencia es identidad y membresía primero: `invalid_ci`, `ci_not_found`,
 `member_inactive`, `membership_disabled`, `membership_pending`,
-`membership_not_started`, `membership_expired` y `no_membership`.
+`membership_not_started`, `membership_expired`, `no_membership` y, solo cuando la
+membresía autoriza el ingreso, `already_checked_in`.
 
 - La respuesta nunca incluye el CI completo: solo los últimos 3 dígitos.
 - `access_logs` no tiene columna de CI y `authenticated` perdió
@@ -355,17 +360,46 @@ La precedencia es identidad primero: `invalid_ci`, `ci_not_found`,
 - Un intento `invalid_ci` deja `member_id` nulo y no guarda el número.
 - `verify_access` no modifica `member_memberships` ni `payments`; una suscripción
   vencida se reporta como tal sin normalizar su estado.
-- Dos verificaciones simultáneas son dos hechos: generan dos filas.
+- Ni el admin ni el recepcionista pueden forzar un segundo ingreso: ambos reciben
+  `already_checked_in` y no existe una acción de excepción.
 - La interfaz `AccessGate` queda desacoplada para una futura integración con
   torniquetes, pero hoy no simula ninguna apertura física.
+
+### Un ingreso permitido por miembro y día
+
+- Un miembro puede tener un único `allowed` por día del gimnasio (de 00:00 a 23:59
+  en `gym_config.timezone`). El segundo intento devuelve `denied`/`already_checked_in`
+  con `log_id = null` y `first_checked_at` con la hora del primer ingreso.
+- La membresía siempre gana sobre el duplicado: si está vencida, desactivada,
+  pendiente o todavía no vigente, el motivo mostrado es el de la membresía.
+- Solo un `allowed` consume el cupo diario. Un intento denegado no lo consume, así
+  que el miembro puede corregir su situación y volver a intentar el mismo día.
+- El día se calcula con `gym_day_bounds(v_today)`, la misma función que usa el
+  historial. Un `allowed` de ayer no bloquea; uno exactamente en el inicio del día
+  sí cuenta y uno en el inicio del día siguiente no cuenta para hoy.
+- La fila del miembro se bloquea con `for update` durante la verificación: dos
+  solicitudes simultáneas producen un `allowed`, un `already_checked_in` y una sola
+  fila `allowed`. Los miembros distintos no se bloquean entre sí.
+- Los `allowed` registrados antes del despliegue dentro del día actual sí bloquean
+  el segundo intento; no se borra ningún dato histórico. Es el comportamiento
+  esperado y el historial sigue siendo la fuente de verdad.
+- El historial y los contadores no muestran el duplicado porque no se registra.
+
+> **Excepción de auditoría (SPEC 04):** el segundo intento del día no se inserta en
+> `access_logs`, a diferencia del resto de intentos. Se aparta del `AGENTS.md` §13 y
+> de la SPEC 03 por decisión explícita aprobada en la SPEC 04. `already_checked_in`
+> sigue en el catálogo de `access_logs_reason_check`, de modo que una spec futura
+> puede empezar a registrarlo sin migrar el `CHECK`.
 
 ### Verificar los criterios de la spec de acceso
 
 `npm run verify:access` ejercita contra la base real el contrato de la RPC, la
-precedencia de motivos, el enmascarado, el registro de cada intento, la
-concurrencia, la inmutabilidad de membresías/pagos, las escrituras directas, los
-permisos de anon, recepcionista y cuentas sin perfil, y las consultas del
-historial. Crea sus propios fixtures y los elimina al terminar.
+precedencia de motivos, el enmascarado, el registro de cada intento, el límite de un
+ingreso permitido por miembro y día (duplicado sin fila, hora del primer ingreso,
+precedencia de membresía, ingreso de ayer y límites del día), la concurrencia, la
+inmutabilidad de membresías/pagos, las escrituras directas, los permisos de anon,
+recepcionista y cuentas sin perfil, y las consultas del historial. Crea sus propios
+fixtures y los elimina al terminar.
 
 ```bash
 VERIFY_ADMIN_EMAIL=admin@fitia.bo \
@@ -377,8 +411,8 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 
 - `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD`: comprueba que el
   recepcionista puede verificar accesos, que el log guarda su `user_id` y que no
-  puede escribir `access_logs` directamente. Sin estas variables los chequeos
-  A32–A34 se reportan como `SKIP`.
+  puede escribir `access_logs` directamente ni forzar un segundo ingreso del día.
+  Sin estas variables los chequeos A33–A35, A56 y A57 se reportan como `SKIP`.
 - `--base-url`: comprueba que `/dashboard/access-control` y
   `/dashboard/access-history` redirigen a `/login` sin sesión. Si el servidor no
   está levantado, esos criterios se marcan omitidos.
