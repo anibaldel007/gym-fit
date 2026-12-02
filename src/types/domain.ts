@@ -36,6 +36,19 @@ export type AccessDecision = (typeof ACCESS_DECISIONS)[number];
 export const ACCESS_METHODS = ["voice", "manual"] as const;
 export type AccessMethod = (typeof ACCESS_METHODS)[number];
 
+export const ACCESS_REASONS = [
+  "allowed",
+  "invalid_ci",
+  "ci_not_found",
+  "member_inactive",
+  "membership_disabled",
+  "membership_pending",
+  "membership_not_started",
+  "membership_expired",
+  "no_membership",
+] as const;
+export type AccessReason = (typeof ACCESS_REASONS)[number];
+
 export type GymUser = Tables<"gym_users">;
 export type GymConfig = Tables<"gym_config">;
 export type Member = Tables<"members">;
@@ -87,6 +100,23 @@ export const ACCESS_METHOD_LABELS: Record<AccessMethod, string> = {
   manual: "Manual",
 };
 
+export const ACCESS_DECISION_LABELS: Record<AccessDecision, string> = {
+  allowed: "Permitido",
+  denied: "Denegado",
+};
+
+export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
+  allowed: "ACCESO PERMITIDO",
+  invalid_ci: "CI inválido",
+  ci_not_found: "CI no registrado",
+  member_inactive: "Miembro inactivo",
+  membership_disabled: "Membresía desactivada",
+  membership_pending: "Membresía pendiente",
+  membership_not_started: "Membresía todavía no vigente",
+  membership_expired: "Membresía vencida",
+  no_membership: "No existe una suscripción vigente",
+};
+
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   confirmed: "Confirmada",
   cancelled: "Cancelada",
@@ -133,6 +163,14 @@ export function toAccessMethod(value: string): AccessMethod {
 
 export function toAccessDecision(value: string): AccessDecision {
   return value === "allowed" ? "allowed" : "denied";
+}
+
+export function toAccessReason(value: string): AccessReason {
+  if ((ACCESS_REASONS as readonly string[]).includes(value)) {
+    return value as AccessReason;
+  }
+
+  return "no_membership";
 }
 
 export function toGymRole(value: string): GymRole {

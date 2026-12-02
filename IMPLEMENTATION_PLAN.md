@@ -304,32 +304,61 @@ renovaciones.
 
 ---
 
-### ETAPA 6 — Control de acceso por dictado de CI
+### ETAPA 6 — Control de acceso por dictado de CI ✅ completada
 
-- Pantalla de recepción a pantalla completa: reloj, botón grande de micrófono, campo CI
-  editable, botón verificar y teclado manual de respaldo.
-- Hook `useSpeechRecognition` (Web Speech API, `es-BO` → fallback `es-ES`) con detección
-  de soporte y manejo de permisos/errores.
-- Parser de números dictados en español (unidades, decenas, centenas, "mil") a dígitos,
-  solo cuando la interpretación es inequívoca.
-- RPC `verify_access(ci, method)` `SECURITY DEFINER`:
-  valida rol, busca miembro, evalúa membresía vigente y plan activo con timezone del
-  gimnasio, registra en `access_logs` (sin CI completo) y devuelve decisión/motivo/datos
-  mínimos.
-- Pantalla de resultado permitido/denegado con motivos exactos del contrato.
-- Base preparada para hardware futuro (interfaz de evento de apertura desacoplada, sin
-  simular apertura de puerta).
+**Objetivo:** identificar al miembro por dictado o tecleo de su CI, autorizar o denegar
+el ingreso en el servidor y dejar registro de cada intento.
+
+- [x] Migración `20261130120000_access_control.sql`: contrato de `access_logs`
+  (motivo obligatorio, catálogo cerrado y coherencia con la decisión), índices por
+  dígitos del CI y por método/fecha, `gym_day_bounds`, y `verify_access`
+  (`SECURITY DEFINER`, `search_path = ''`) con `EXECUTE` solo para `authenticated`.
+- [x] `verify_access(p_ci, p_method)` normaliza el CI, exige rol `admin` o
+  `receptionist`, evalúa identidad, estado del miembro, suscripción y plan con la
+  zona horaria del gimnasio, registra el intento en la misma transacción y devuelve
+  una respuesta sin el CI completo.
+- [x] `access_logs` sin columna de CI y sin `INSERT`/`UPDATE`/`DELETE` para
+  `authenticated`; un CI inválido deja `member_id` nulo y no guarda el número.
+- [x] Pantalla de recepción a pantalla completa: reloj del gimnasio, botón grande de
+  micrófono, campo CI editable, botón verificar y teclado manual de respaldo.
+- [x] Hook `useSpeechRecognition` (Web Speech API, `es-BO` → fallback `es-ES`) con
+  detección de soporte y manejo de permisos/errores; el dictado solo llena el campo.
+- [x] Parser de números dictados en español (unidades, decenas, centenas, «mil») a
+  dígitos, solo cuando la interpretación es inequívoca.
+- [x] Pantalla de resultado permitido/denegado con motivos exactos, datos mínimos,
+  cuenta atrás de 8 s, cierre con «Nuevo ingreso» o Esc y foco de vuelta en el campo.
+- [x] Historial en `/dashboard/access-history`: tabla paginada de 20 intentos,
+  filtros por fecha, resultado, método y texto, contadores del día en la zona horaria
+  del gimnasio y CI siempre enmascarado.
+- [x] Enlaces reales en el sidebar para «Control de acceso» e «Historial de accesos»,
+  disponibles para ambos roles.
+- [x] Interfaz `AccessGate` desacoplada para hardware futuro, sin simular aperturas.
+- [x] Script `npm run verify:access` y sección «Control de acceso» en `README.md`.
+
+**Verificación final Etapa 6:**
+
+- `npm run check:spoken-ci`: 20 casos del parser en verde.
+- `npm run verify:access -- --base-url http://localhost:3000`:
+  42 PASS · 0 FAIL · 0 SKIP · 11 MANUAL. Cubre el contrato de la RPC, la precedencia
+  de motivos, el enmascarado, el registro de cada intento, la concurrencia,
+  la inmutabilidad de membresías/pagos, las escrituras directas rechazadas con
+  `42501`, los permisos de anon, recepcionista y cuentas sin perfil, `gym_day_bounds`,
+  las consultas del historial y la redirección de ambas rutas a `/login` (`307`).
+- `npm run lint`, `npm run typecheck` y `npm run build` sin errores;
+  `/dashboard/access-control` y `/dashboard/access-history` figuran como rutas
+  dinámicas.
 
 **Criterios:** el cliente no puede alterar la decisión; todos los intentos quedan
 registrados; el flujo funciona sin reconocimiento de voz.
 
 ---
 
-### ETAPA 7 — Historial de accesos, reportes y configuración
+### ETAPA 7 — Reportes, configuración y gestión de usuarios
 
-- Historial con filtros (fecha, miembro, resultado, método) y estadísticas del día.
 - Módulo de reportes: 11 reportes del contrato, filtros por rango de fechas, tablas +
   gráficos y exportación CSV vía Route Handler (con verificación de sesión/rol).
+- Ranking de miembros con más asistencias y estadísticas históricas de accesos,
+  calculados sobre `access_logs`.
 - Configuración del gimnasio (nombre, dirección, teléfono, email, timezone, horarios),
   editable solo por admin.
 - Gestión de usuarios (admin): crear recepcionista, cambiar rol, activar/desactivar.

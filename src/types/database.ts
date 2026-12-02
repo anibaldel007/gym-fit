@@ -21,16 +21,17 @@ export type Database = {
           id: string
           member_id: string | null
           method: string
-          reason: string | null
+          reason: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           checked_at?: string
           decision: string
           id?: string
           member_id?: string | null
           method: string
-          reason?: string | null
+          reason: string
           user_id?: string | null
         }
         Update: {
@@ -39,7 +40,7 @@ export type Database = {
           id?: string
           member_id?: string | null
           method?: string
-          reason?: string | null
+          reason?: string
           user_id?: string | null
         }
         Relationships: [
@@ -67,6 +68,7 @@ export type Database = {
           member_id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           class_session_id: string
           created_at?: string
@@ -108,6 +110,7 @@ export type Database = {
           start_time: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           capacity: number
           class_id: string
@@ -145,6 +148,7 @@ export type Database = {
           is_active: boolean
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duration_minutes: number
@@ -176,6 +180,7 @@ export type Database = {
           phone: string | null
           timezone: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           closing_time?: string | null
@@ -209,6 +214,7 @@ export type Database = {
           id: string
           role: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name: string
@@ -235,6 +241,7 @@ export type Database = {
           start_date: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           end_date: string
@@ -292,6 +299,7 @@ export type Database = {
           profile_image: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           ci: string
           created_at?: string
@@ -324,6 +332,7 @@ export type Database = {
           name: string
           price: number
         }
+        ComputedFields: never
         Insert: {
           benefits?: string[]
           created_at?: string
@@ -360,6 +369,7 @@ export type Database = {
           registered_by: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           concept: string
@@ -441,7 +451,7 @@ export type Database = {
           start_date: string
         }[]
       }
-      current_gym_role: { Args: never; Returns: string }
+      current_gym_role: { Args: Record<PropertyKey, never>; Returns: string }
       delete_pending_payment: {
         Args: { p_payment_id: string }
         Returns: {
@@ -452,15 +462,19 @@ export type Database = {
         Args: { p_member_id: string; p_today: string }
         Returns: undefined
       }
-      gym_today: { Args: never; Returns: string }
-      is_admin: { Args: never; Returns: boolean }
-      is_staff: { Args: never; Returns: boolean }
+      gym_day_bounds: {
+        Args: { p_date?: string }
+        Returns: {
+          day: string
+          end_at: string
+          start_at: string
+        }[]
+      }
+      gym_today: { Args: Record<PropertyKey, never>; Returns: string }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       next_membership_start: {
-        Args: {
-          p_excluded_id: string
-          p_member_id: string
-          p_today: string
-        }
+        Args: { p_excluded_id: string; p_member_id: string; p_today: string }
         Returns: string
       }
       register_payment: {
@@ -526,6 +540,20 @@ export type Database = {
         }
         Returns: {
           outcome: string
+        }[]
+      }
+      verify_access: {
+        Args: { p_ci: string; p_method: string }
+        Returns: {
+          checked_at: string
+          decision: string
+          log_id: string
+          member_ci_masked: string
+          member_name: string
+          member_photo_url: string
+          membership_end_date: string
+          membership_name: string
+          reason: string
         }[]
       }
     }
@@ -650,17 +678,9 @@ export type CompositeTypes<
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName] extends {
-      Row: infer R
-    }
-    ? R
-    : never
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions] extends {
-        Row: infer R
-      }
-      ? R
-      : never
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never
 
 export const Constants = {

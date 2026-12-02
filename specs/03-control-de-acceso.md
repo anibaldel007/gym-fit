@@ -1,6 +1,6 @@
 # SPEC 03 — Control de acceso por dictado de CI
 
-> **Estado:** Approved
+> **Estado:** Implemented
 > **Depende de:** SPEC 01 (convenciones de RPC, contrato de `outcome` y hardening de grants) y SPEC 02 (`gym_today()`, suscripciones `pending` que no habilitan ingreso y normalización a `expired`)
 > **Fecha:** 2026-11-30
 > **Objetivo:** Verificar en el servidor, desde el CI dictado o tecleado, si un miembro puede ingresar hoy al gimnasio, registrar cada intento sin guardar el CI completo y mostrarlo en una pantalla de recepción que funciona también sin voz.
