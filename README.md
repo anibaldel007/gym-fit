@@ -49,6 +49,8 @@ Abre [http://localhost:3000](http://localhost:3000).
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Alternativa heredada si el proyecto aún usa anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Solo servidor**: script del primer administrador |
 | `NEXT_PUBLIC_SITE_URL` | URL pública usada en el correo de recuperación de contraseña |
+| `VERIFY_ADMIN_EMAIL` / `VERIFY_ADMIN_PASSWORD` | Opcional: cuenta real para los scripts `verify:*` |
+| `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD` | Opcional: cuenta de recepción para los scripts `verify:*` |
 
 Se requiere **una** de las dos claves públicas (`PUBLISHABLE_KEY` o `ANON_KEY`).
 `.env*` está ignorado por Git (excepto `.env.example`). Nunca expongas
@@ -317,6 +319,76 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 - Los criterios de interfaz (tarjetas, diálogo, comprobante impreso) se listan como
   `MANUAL`: el script no abre un navegador.
 
+## Control de acceso
+
+Implementado en la Etapa 6 (ver `specs/03-control-de-acceso.md`).
+
+- `/dashboard/access-control` — pantalla de recepción con reloj en la zona horaria
+  del gimnasio, botón grande de micrófono, campo de CI editable, teclado numérico
+  manual y modo de pantalla completa. El dictado solo llena el campo: la
+  verificación siempre es un acto explícito del recepcionista. No se guardan
+  audios ni se usa biometría de voz.
+- El parser de números dictados en español solo rellena el campo cuando la
+  interpretación es única. Si el navegador no soporta Web Speech API, el flujo
+  manual sigue completo. Puedes validar el parser con `npm run check:spoken-ci`.
+- `/dashboard/access-history` — historial paginado (20 por página) con filtros por
+  rango de fechas, resultado, método y texto (nombre o CI), contadores de hoy y
+  estado vacío. Los horarios se muestran en la zona del gimnasio y el CI siempre
+  aparece enmascarado.
+- El resultado se muestra a pantalla completa en verde o rojo con el motivo exacto,
+  los datos mínimos del miembro y una cuenta atrás de 8 segundos. Se puede cerrar
+  con «Nuevo ingreso» o con Esc.
+
+### Reglas de seguridad
+
+`verify_access(p_ci, p_method)` es `SECURITY DEFINER` con `EXECUTE` solo para
+`authenticated` y exige rol `admin` o `receptionist`. Normaliza el CI a dígitos,
+evalúa identidad, estado del miembro, suscripción y plan con la zona horaria del
+gimnasio, y registra cada intento en `access_logs` dentro de la misma transacción.
+La precedencia es identidad primero: `invalid_ci`, `ci_not_found`,
+`member_inactive`, `membership_disabled`, `membership_pending`,
+`membership_not_started`, `membership_expired` y `no_membership`.
+
+- La respuesta nunca incluye el CI completo: solo los últimos 3 dígitos.
+- `access_logs` no tiene columna de CI y `authenticated` perdió
+  `INSERT`/`UPDATE`/`DELETE`: cualquier escritura directa devuelve `42501`.
+- Un intento `invalid_ci` deja `member_id` nulo y no guarda el número.
+- `verify_access` no modifica `member_memberships` ni `payments`; una suscripción
+  vencida se reporta como tal sin normalizar su estado.
+- Dos verificaciones simultáneas son dos hechos: generan dos filas.
+- La interfaz `AccessGate` queda desacoplada para una futura integración con
+  torniquetes, pero hoy no simula ninguna apertura física.
+
+### Verificar los criterios de la spec de acceso
+
+`npm run verify:access` ejercita contra la base real el contrato de la RPC, la
+precedencia de motivos, el enmascarado, el registro de cada intento, la
+concurrencia, la inmutabilidad de membresías/pagos, las escrituras directas, los
+permisos de anon, recepcionista y cuentas sin perfil, y las consultas del
+historial. Crea sus propios fixtures y los elimina al terminar.
+
+```bash
+VERIFY_ADMIN_EMAIL=admin@fitia.bo \
+VERIFY_ADMIN_PASSWORD='tu-contraseña' \
+VERIFY_RECEPTIONIST_EMAIL=recepcion@fitia.bo \
+VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
+  npm run verify:access -- --base-url http://localhost:3000
+```
+
+- `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD`: comprueba que el
+  recepcionista puede verificar accesos, que el log guarda su `user_id` y que no
+  puede escribir `access_logs` directamente. Sin estas variables los chequeos
+  A32–A34 se reportan como `SKIP`.
+- `--base-url`: comprueba que `/dashboard/access-control` y
+  `/dashboard/access-history` redirigen a `/login` sin sesión. Si el servidor no
+  está levantado, esos criterios se marcan omitidos.
+- `--keep`: conserva los datos de prueba e imprime sus ids.
+- Requiere `SUPABASE_SERVICE_ROLE_KEY` solo para crear y limpiar los fixtures y
+  comprobar las restricciones de tabla; las RPC se ejecutan con el token del
+  usuario real.
+- Los criterios de interfaz (micrófono, resultado, historial, sidebar) y la
+  validación del parser se listan como `MANUAL`: el script no abre un navegador.
+
 ## Scripts
 
 | Comando | Descripción |
@@ -329,8 +401,10 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 | `npm run create-admin` | Crea o promueve un administrador |
 | `npm run create-user` | Crea o promueve un usuario (`--role admin\|receptionist`) |
 | `npm run check-booking-concurrency` | Prueba de concurrencia del cupo de reservas |
+| `npm run check:spoken-ci` | Valida el parser de números dictados en español |
 | `npm run verify:classes-bookings` | Verificación end-to-end de clases y reservas |
 | `npm run verify:payments` | Verificación end-to-end de pagos y renovaciones |
+| `npm run verify:access` | Verificación end-to-end del control de acceso |
 
 ## Rutas
 
@@ -348,6 +422,8 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 | `/dashboard/classes` | Admin y recepcionista (solo admin edita) | Calendario, catálogo y sesiones |
 | `/dashboard/bookings` | Admin y recepcionista | Listado de reservas y acciones |
 | `/dashboard/payments` | Admin y recepcionista (solo admin elimina y edita notas) | Pagos, filtros y confirmación |
+| `/dashboard/access-control` | Admin y recepcionista | Recepción, dictado de CI y verificación |
+| `/dashboard/access-history` | Admin y recepcionista | Historial de intentos y filtros |
 | `/print/payments/[id]` | Admin y recepcionista | Comprobante imprimible |
 
 ## Estructura
@@ -382,6 +458,8 @@ scripts/
   check-booking-concurrency.mjs  prueba de concurrencia del cupo
   verify-classes-bookings.mjs    verificación end-to-end de clases y reservas
   verify-payments.mjs            verificación end-to-end de pagos y renovaciones
+  verify-access.mjs              verificación end-to-end del control de acceso
+  check-spoken-ci.mjs            casos del parser de dictado de CI
 ```
 
 ## Documentación

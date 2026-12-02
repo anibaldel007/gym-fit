@@ -83,17 +83,17 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/access-control",
     label: "Control de acceso",
     icon: Mic,
-    stage: "Etapa 6",
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/access-history",
     label: "Historial de accesos",
     icon: History,
-    stage: "Etapa 6",
     roles: ALL_ROLES,
   },
   {

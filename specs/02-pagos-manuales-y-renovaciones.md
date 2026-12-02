@@ -1,6 +1,6 @@
 # SPEC 02 — Pagos manuales y renovaciones
 
-> **Estado:** Aprroved
+> **Estado:** Implemeted
 > **Depende de:** SPEC 01 (convenciones de RPC, contrato de `outcome` y hardening de grants) y Etapas 1–3 del `IMPLEMENTATION_PLAN.md`
 > **Fecha:** 2026-11-27
 > **Objetivo:** Registrar y confirmar pagos manuales de forma transaccional, activando o renovando la membresía sin duplicados, con comprobante imprimible y totales en bolivianos.

@@ -11,8 +11,10 @@
     "create-admin": "node scripts/create-user.mjs --role admin",
     "create-user": "node scripts/create-user.mjs",
     "check-booking-concurrency": "node scripts/check-booking-concurrency.mjs",
+    "check:spoken-ci": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-spoken-ci.mjs",
     "verify:classes-bookings": "node scripts/verify-classes-bookings.mjs",
-    "verify:payments": "node scripts/verify-payments.mjs"
+    "verify:payments": "node scripts/verify-payments.mjs",
+    "verify:access": "node scripts/verify-access.mjs"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.1.5",

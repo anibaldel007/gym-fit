@@ -102,6 +102,55 @@ export function formatDateTime(
   }).format(date);
 }
 
+/** Fecha corta (dd/MM/yyyy) de un instante en la zona horaria indicada. */
+export function formatInstantDate(
+  value: string | null | undefined,
+  timeZone = DEFAULT_TIME_ZONE,
+): string {
+  const date = parseInstant(value);
+
+  if (!date) {
+    return "—";
+  }
+
+  return new Intl.DateTimeFormat("es-BO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone,
+  }).format(date);
+}
+
+/** Hora (HH:MM:SS) de un instante en la zona horaria indicada. */
+export function formatInstantTime(
+  value: string | null | undefined,
+  timeZone = DEFAULT_TIME_ZONE,
+): string {
+  const date = parseInstant(value);
+
+  if (!date) {
+    return "—";
+  }
+
+  return new Intl.DateTimeFormat("es-BO", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone,
+  }).format(date);
+}
+
+function parseInstant(value: string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /**
  * Hora en formato HH:MM para `<input type="time">` y etiquetas.
  * Postgres devuelve las columnas `time` como HH:MM:SS.
