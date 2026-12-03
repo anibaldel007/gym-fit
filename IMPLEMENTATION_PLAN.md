@@ -306,8 +306,12 @@ renovaciones.
 
 ### ETAPA 6 — Control de acceso por dictado de CI ✅ completada
 
+**Specs:** `specs/03-control-de-acceso.md` (verificación por CI) y
+`specs/04-un-ingreso-permitido-por-dia.md` (límite de un ingreso diario).
+
 **Objetivo:** identificar al miembro por dictado o tecleo de su CI, autorizar o denegar
-el ingreso en el servidor y dejar registro de cada intento.
+el ingreso en el servidor y dejar registro de cada intento (salvo el duplicado diario,
+ver excepción de la SPEC 04).
 
 - [x] Migración `20261130120000_access_control.sql`: contrato de `access_logs`
   (motivo obligatorio, catálogo cerrado y coherencia con la decisión), índices por
@@ -334,6 +338,16 @@ el ingreso en el servidor y dejar registro de cada intento.
   disponibles para ambos roles.
 - [x] Interfaz `AccessGate` desacoplada para hardware futuro, sin simular aperturas.
 - [x] Script `npm run verify:access` y sección «Control de acceso» en `README.md`.
+- [x] **SPEC 04** — Migración `20261201120000_single_daily_access.sql`: catálogo con
+  `already_checked_in`, índice parcial `access_logs_member_allowed_checked_at_idx` y
+  `verify_access` con `first_checked_at`, bloqueo `for update` del miembro y duplicado
+  devuelto sin insertar fila.
+- [x] **SPEC 04** — Un solo `allowed` por miembro y día del gimnasio. El segundo intento
+  devuelve `denied`/`already_checked_in` con `log_id = null` y la hora del primer
+  ingreso; la membresía gana sobre el duplicado; los intentos denegados no consumen el
+  cupo; dos verificaciones simultáneas dejan una sola fila.
+- [x] **SPEC 04** — Pantalla de duplicado en rojo con «El miembro ya se registró hoy» y
+  «Primer ingreso hoy: HH:MM:SS», y nuevos casos A43–A57/U12 en `verify:access`.
 
 **Verificación final Etapa 6:**
 
@@ -349,11 +363,20 @@ el ingreso en el servidor y dejar registro de cada intento.
   dinámicas.
 
 **Criterios:** el cliente no puede alterar la decisión; todos los intentos quedan
-registrados; el flujo funciona sin reconocimiento de voz.
+registrados salvo el duplicado diario, que la SPEC 04 decidió no auditar; el flujo
+funciona sin reconocimiento de voz.
+
+> **Excepción de la SPEC 04:** el segundo intento del día no se inserta en
+> `access_logs`. Se aparta de `AGENTS.md` §13 y de la SPEC 03 con aprobación humana;
+> el historial y los contadores de denegados no incluyen duplicados. El motivo
+> `already_checked_in` permanece en `access_logs_reason_check` para una spec futura.
 
 ---
 
 ### ETAPA 7 — Reportes, configuración y gestión de usuarios
+
+**Specs:** `specs/05-reportes-y-exportacion-csv.md` (reportes y CSV). La configuración
+del gimnasio (SPEC 06) y la gestión de usuarios (SPEC 07) siguen pendientes de especificar.
 
 - Módulo de reportes: 11 reportes del contrato, filtros por rango de fechas, tablas +
   gráficos y exportación CSV vía Route Handler (con verificación de sesión/rol).
@@ -362,6 +385,28 @@ registrados; el flujo funciona sin reconocimiento de voz.
 - Configuración del gimnasio (nombre, dirección, teléfono, email, timezone, horarios),
   editable solo por admin.
 - Gestión de usuarios (admin): crear recepcionista, cambiar rol, activar/desactivar.
+
+- [x] **SPEC 05** — Migración `20261202120000_report_indexes.sql` con índices para
+  `members.created_at`, `member_memberships.created_at` y `bookings.class_session_id`
+  (incluye reservas canceladas).
+- [x] **SPEC 05** — `/dashboard/reports` solo para admin, con selector de los 11
+  reportes, rango compartido `?from=&to=`, métricas, tabla de 100 filas, gráficos y
+  ranking top 10; rango por defecto de 30 días y máximo de 366.
+- [x] **SPEC 05** — Servicio `src/services/reports.ts` con consultas paginadas y tope de
+  20.000 filas, agregadores puros en `src/lib/reports/aggregate.ts` y serializador CSV
+  en `src/lib/reports/csv.ts`; `timestamptz` filtrados con `gym_day_bounds` y CI
+  enmascarado en los reportes 10 y 11.
+- [x] **SPEC 05** — Route Handler `/api/reports/[report]/export` con sesión y rol
+  `admin` (`401`/`403`/`400`), CSV UTF-8 con BOM, `;`, coma decimal, citado y
+  anti-fórmulas; tope de 20.000 filas.
+- [x] **SPEC 05** — Enlace «Reportes» en el sidebar solo para admin y sección
+  «Reportes y exportación CSV» en `README.md`.
+- [x] **SPEC 05** — Script `npm run verify:reports` con fixtures propios, comprobación
+  de las 11 definiciones y del CSV, y limpieza verificada.
+
+**Verificación SPEC 05:** `npm run verify:reports` → 36 PASS · 0 FAIL;
+`npm run lint`, `npm run typecheck` y `npm run build` sin errores. Detalle en la
+sección «Reportes y exportación CSV» de `README.md`.
 
 **Criterios:** reportes calculados con datos reales; CSV correcto; configuración aplicada
 a las validaciones de fecha.

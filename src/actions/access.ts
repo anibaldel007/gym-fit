@@ -79,6 +79,7 @@ export async function verifyAccess(
     reason: toAccessReason(data.reason),
     logId: data.log_id,
     checkedAt: data.checked_at,
+    firstCheckedAt: data.first_checked_at,
     memberName: data.member_name,
     memberCiMasked: data.member_ci_masked,
     memberPhotoUrl: data.member_photo_url,
@@ -86,7 +87,7 @@ export async function verifyAccess(
     membershipEndDate: data.membership_end_date,
   };
 
-  if (result.decision === "allowed") {
+  if (result.decision === "allowed" && result.logId) {
     try {
       await getAccessGate().notify({
         logId: result.logId,

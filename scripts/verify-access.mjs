@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Verificación end-to-end del control de acceso por CI (spec 03).
+ * Verificación end-to-end del control de acceso por CI (specs 03 y 04).
  *
  * Ejercita contra la base real los criterios que la verificación estática no
  * puede demostrar: el contrato de `verify_access`, la precedencia de motivos,
- * el registro en `access_logs`, el enmascarado del CI, la concurrencia, la
- * inmutabilidad de membresías/pagos, las escrituras directas rechazadas y los
- * permisos de admin, recepcionista, anon y una cuenta sin perfil.
+ * el registro en `access_logs`, el enmascarado del CI, la concurrencia, el
+ * límite de un ingreso permitido por miembro y día, la inmutabilidad de
+ * membresías/pagos, las escrituras directas rechazadas y los permisos de admin,
+ * recepcionista, anon y una cuenta sin perfil.
  *
  * Uso:
  *   VERIFY_ADMIN_EMAIL=admin@fitia.bo VERIFY_ADMIN_PASSWORD=... \
@@ -563,6 +564,73 @@ async function verify(context) {
     `Pendiente y vencida ${runId}`,
     makeCi(11),
   );
+  // Fixtures de la spec 04: cada miembro nuevo solo puede consumir un ingreso.
+  const memberManual = await createMember(
+    admin,
+    fixtures,
+    `Manual ${runId}`,
+    makeCi(12),
+  );
+  const memberDuplicate = await createMember(
+    admin,
+    fixtures,
+    `Duplicado ${runId}`,
+    makeCi(13),
+  );
+  const memberConcurrent = await createMember(
+    admin,
+    fixtures,
+    `Concurrente ${runId}`,
+    makeCi(14),
+  );
+  const memberDeniedNoConsume = await createMember(
+    admin,
+    fixtures,
+    `Denegado sin cupo ${runId}`,
+    makeCi(15),
+  );
+  const memberPrecedence = await createMember(
+    admin,
+    fixtures,
+    `Precedencia ${runId}`,
+    makeCi(16),
+  );
+  const memberYesterday = await createMember(
+    admin,
+    fixtures,
+    `Ayer ${runId}`,
+    makeCi(17),
+  );
+  const memberDayStart = await createMember(
+    admin,
+    fixtures,
+    `Inicio de día ${runId}`,
+    makeCi(18),
+  );
+  const memberNextDayStart = await createMember(
+    admin,
+    fixtures,
+    `Siguiente día ${runId}`,
+    makeCi(19),
+  );
+  const memberReceptionist = await createMember(
+    admin,
+    fixtures,
+    `Recepción ${runId}`,
+    makeCi(20),
+  );
+
+  const DUPLICATE_PHOTO_URL = "https://example.invalid/spec04-duplicado.png";
+  const photoUpdate = await admin
+    .from("members")
+    .update({ profile_image: DUPLICATE_PHOTO_URL })
+    .eq("id", memberDuplicate.id);
+
+  if (photoUpdate.error) {
+    throw new Error(
+      `No se pudo asignar la foto del fixture: ${photoUpdate.error.message}`,
+    );
+  }
 
   const allowedStart = addDaysISO(today, -5);
   const allowedEnd = addDaysISO(today, 20);
@@ -658,6 +726,43 @@ async function verify(context) {
     addDaysISO(today, -5),
     addDaysISO(today, 20),
     "pending",
+  );
+  for (const member of [
+    memberManual,
+    memberDuplicate,
+    memberConcurrent,
+    memberYesterday,
+    memberDayStart,
+    memberNextDayStart,
+    memberReceptionist,
+  ]) {
+    await createSubscription(
+      admin,
+      fixtures,
+      member.id,
+      planActive.id,
+      allowedStart,
+      allowedEnd,
+    );
+  }
+  // Suscripción vencida: el intento se deniega y no debe consumir el cupo.
+  await createSubscription(
+    admin,
+    fixtures,
+    memberDeniedNoConsume.id,
+    planActive.id,
+    addDaysISO(today, -30),
+    addDaysISO(today, -1),
+  );
+  // Suscripción vencida con un ingreso permitido ya registrado hoy: la
+  // membresía siempre gana sobre el duplicado.
+  await createSubscription(
+    admin,
+    fixtures,
+    memberPrecedence.id,
+    planActive.id,
+    addDaysISO(today, -30),
+    addDaysISO(today, -1),
   );
 
   const subscriptionsBefore = await admin
@@ -845,7 +950,7 @@ async function verify(context) {
   await verifyOnce(
     `A${invalidId++}`,
     "El método manual también autoriza un CI vigente",
-    memberAllowed.ci,
+    memberManual.ci,
     "allowed",
     "manual",
   );
@@ -889,16 +994,25 @@ async function verify(context) {
   );
 
   // ---------------------------------------------------------------------------
-  // Concurrencia: dos verificaciones simultáneas son dos hechos
+  // Concurrencia: dos verificaciones simultáneas, un solo ingreso permitido
   // ---------------------------------------------------------------------------
   const [concurrentA, concurrentB] = await Promise.all([
-    rpc({ p_ci: memberAllowed.ci, p_method: "manual" }),
-    rpc({ p_ci: memberAllowed.ci, p_method: "manual" }),
+    rpc({ p_ci: memberConcurrent.ci, p_method: "manual" }),
+    rpc({ p_ci: memberConcurrent.ci, p_method: "manual" }),
   ]);
   const concurrentRows = [concurrentA, concurrentB];
   const concurrentLogIds = concurrentRows
     .map((response) => response.row?.log_id)
     .filter(Boolean);
+  const concurrentAllowed = concurrentRows.filter(
+    (response) =>
+      response.ok &&
+      response.row?.decision === "allowed" &&
+      response.row?.reason === "allowed",
+  );
+  const concurrentDuplicates = concurrentRows.filter(
+    (response) => response.ok && response.row?.reason === "already_checked_in",
+  );
 
   for (const response of concurrentRows) {
     if (response.ok && response.row?.log_id) {
@@ -913,17 +1027,24 @@ async function verify(context) {
     }
   }
 
+  const concurrentRowsCount = await admin
+    .from("access_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("member_id", memberConcurrent.id);
+
   report(
     "A22",
-    "Dos verificaciones simultáneas generan dos filas",
+    "Dos verificaciones simultáneas generan un allowed, un already_checked_in y una fila",
     concurrentRows.every((response) => response.ok) &&
-      concurrentLogIds.length === 2 &&
-      new Set(concurrentLogIds).size === 2
+      concurrentAllowed.length === 1 &&
+      concurrentDuplicates.length === 1 &&
+      concurrentLogIds.length === 1 &&
+      (concurrentRowsCount.count ?? 0) === 1
       ? "PASS"
       : "FAIL",
-    `logs=${concurrentLogIds.length}, únicos=${
-      new Set(concurrentLogIds).size
-    }`,
+    `allowed=${concurrentAllowed.length}, duplicados=${
+      concurrentDuplicates.length
+    }, filas=${concurrentRowsCount.count ?? 0}`,
   );
 
   // ---------------------------------------------------------------------------
@@ -1106,6 +1227,215 @@ async function verify(context) {
   );
 
   // ---------------------------------------------------------------------------
+  // Un ingreso permitido por miembro y día (spec 04)
+  // ---------------------------------------------------------------------------
+  const todayBounds = await callRpc({
+    url,
+    publicKey,
+    accessToken,
+    fn: "gym_day_bounds",
+    body: { p_date: today },
+  });
+  const todayStartAt = todayBounds.row?.start_at;
+  const todayEndAt = todayBounds.row?.end_at;
+
+  if (!todayBounds.ok || !todayStartAt || !todayEndAt) {
+    throw new Error(
+      `No se pudo leer el rango del día: ${todayBounds.error ?? "sin respuesta"}`,
+    );
+  }
+
+  async function countTodayLogs() {
+    const { count, error } = await admin
+      .from("access_logs")
+      .select("id", { count: "exact", head: true })
+      .gte("checked_at", todayStartAt)
+      .lt("checked_at", todayEndAt);
+
+    if (error) {
+      throw new Error(`No se pudo contar access_logs: ${error.message}`);
+    }
+
+    return count ?? 0;
+  }
+
+  async function insertAllowedLog(memberId, checkedAt) {
+    const { error } = await admin.from("access_logs").insert({
+      member_id: memberId,
+      decision: "allowed",
+      reason: "allowed",
+      method: "manual",
+      user_id: adminUserId,
+      checked_at: checkedAt,
+    });
+
+    if (error) {
+      throw new Error(
+        `No se pudo preparar el ingreso previo: ${error.message}`,
+      );
+    }
+  }
+
+  const duplicateFirst = await verifyOnce(
+    "A43",
+    "El primer intento del día devuelve allowed y registra la fila",
+    memberDuplicate.ci,
+    "allowed",
+    "voice",
+  );
+
+  const logsTodayBeforeDuplicate = await countTodayLogs();
+
+  const duplicateSecond = await verifyOnce(
+    "A44",
+    "El segundo intento del día devuelve already_checked_in",
+    memberDuplicate.ci,
+    "already_checked_in",
+    "manual",
+  );
+
+  const duplicateFirstRow = duplicateFirst.row ?? {};
+  const duplicateRow = duplicateSecond.row ?? {};
+
+  report(
+    "A45",
+    "El duplicado no crea log_id y devuelve la hora del primer ingreso",
+    duplicateRow.log_id === null &&
+      isRecent(duplicateRow.checked_at) &&
+      Number.isFinite(Date.parse(duplicateRow.first_checked_at ?? "")) &&
+      Date.parse(duplicateRow.first_checked_at) ===
+        Date.parse(duplicateFirstRow.checked_at ?? "")
+      ? "PASS"
+      : "FAIL",
+    `log_id=${duplicateRow.log_id ?? "—"}, primero=${
+      duplicateRow.first_checked_at ?? "—"
+    }, verificación=${duplicateRow.checked_at ?? "—"}`,
+  );
+
+  report(
+    "A46",
+    "El duplicado conserva nombre, CI enmascarado, foto, plan y vencimiento",
+    duplicateRow.member_name === memberDuplicate.name &&
+      duplicateRow.member_ci_masked === maskCi(memberDuplicate.ci) &&
+      duplicateRow.member_photo_url === DUPLICATE_PHOTO_URL &&
+      duplicateRow.membership_name === planActive.name &&
+      (duplicateRow.membership_end_date ?? "").slice(0, 10) === allowedEnd
+      ? "PASS"
+      : "FAIL",
+    `nombre=${duplicateRow.member_name ?? "—"}, ci=${
+      duplicateRow.member_ci_masked ?? "—"
+    }, plan=${duplicateRow.membership_name ?? "—"}, vence=${
+      duplicateRow.membership_end_date ?? "—"
+    }`,
+  );
+
+  const duplicateRowsCount = await admin
+    .from("access_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("member_id", memberDuplicate.id);
+
+  report(
+    "A47",
+    "El duplicado no inserta ninguna fila en access_logs",
+    (duplicateRowsCount.count ?? 0) === 1 ? "PASS" : "FAIL",
+    `filas del miembro=${duplicateRowsCount.count ?? 0}`,
+  );
+
+  const logsTodayAfterDuplicate = await countTodayLogs();
+
+  report(
+    "A48",
+    "Los contadores de hoy no cambian tras un duplicado",
+    logsTodayAfterDuplicate === logsTodayBeforeDuplicate ? "PASS" : "FAIL",
+    `antes=${logsTodayBeforeDuplicate}, después=${logsTodayAfterDuplicate}`,
+  );
+
+  await verifyOnce(
+    "A49",
+    "Una membresía vencida se deniega y no consume el cupo",
+    memberDeniedNoConsume.ci,
+    "membership_expired",
+  );
+
+  const fixSubscription = await admin
+    .from("member_memberships")
+    .update({ end_date: addDaysISO(today, 20), status: "active" })
+    .eq("member_id", memberDeniedNoConsume.id);
+
+  if (fixSubscription.error) {
+    throw new Error(
+      `No se pudo corregir la suscripción del fixture: ${fixSubscription.error.message}`,
+    );
+  }
+
+  await verifyOnce(
+    "A50",
+    "Tras corregir la membresía el mismo día puede ingresar",
+    memberDeniedNoConsume.ci,
+    "allowed",
+  );
+
+  // Ingreso permitido ya existente hoy, insertado fuera de la RPC.
+  await insertAllowedLog(
+    memberPrecedence.id,
+    new Date(Date.parse(todayStartAt) + 60_000).toISOString(),
+  );
+
+  await verifyOnce(
+    "A51",
+    "La membresía vencida gana sobre already_checked_in",
+    memberPrecedence.ci,
+    "membership_expired",
+  );
+
+  await insertAllowedLog(
+    memberYesterday.id,
+    new Date(Date.parse(todayStartAt) - 60_000).toISOString(),
+  );
+
+  await verifyOnce(
+    "A52",
+    "Un ingreso allowed de ayer no bloquea el ingreso de hoy",
+    memberYesterday.ci,
+    "allowed",
+  );
+
+  await insertAllowedLog(memberDayStart.id, todayStartAt);
+
+  await verifyOnce(
+    "A53",
+    "Un allowed ya existente hoy bloquea, incluso en el inicio exacto del día",
+    memberDayStart.ci,
+    "already_checked_in",
+  );
+
+  await insertAllowedLog(memberNextDayStart.id, todayEndAt);
+
+  await verifyOnce(
+    "A54",
+    "Un allowed al inicio del día siguiente no cuenta para hoy",
+    memberNextDayStart.ci,
+    "allowed",
+  );
+
+  const catalogReason = await admin.from("access_logs").insert({
+    member_id: memberDuplicate.id,
+    decision: "denied",
+    reason: "already_checked_in",
+    method: "manual",
+    user_id: adminUserId,
+  });
+
+  report(
+    "A55",
+    "access_logs_reason_check acepta already_checked_in",
+    !catalogReason.error ? "PASS" : "FAIL",
+    catalogReason.error
+      ? `código ${catalogReason.error.code ?? "—"}`
+      : "fila aceptada y eliminada con el fixture",
+  );
+
+  // ---------------------------------------------------------------------------
   // Permisos: anon, recepcionista y cuenta sin perfil
   // ---------------------------------------------------------------------------
   const anonResponse = await callRpc({
@@ -1137,7 +1467,7 @@ async function verify(context) {
     process.env.VERIFY_RECEPTIONIST_PASSWORD;
 
   if (!receptionistEmail || !receptionistPassword) {
-    for (const id of ["A33", "A34", "A35"]) {
+    for (const id of ["A33", "A34", "A35", "A56", "A57"]) {
       report(
         id,
         "Rol recepcionista",
@@ -1155,7 +1485,7 @@ async function verify(context) {
     const role = await readRole(admin, receptionist.userId);
 
     if (role !== "receptionist") {
-      for (const id of ["A33", "A34", "A35"]) {
+      for (const id of ["A33", "A34", "A35", "A56", "A57"]) {
         report(
           id,
           "Rol recepcionista",
@@ -1169,7 +1499,7 @@ async function verify(context) {
         publicKey,
         accessToken: receptionist.accessToken,
         fn: "verify_access",
-        body: { p_ci: memberAllowed.ci, p_method: "manual" },
+        body: { p_ci: memberReceptionist.ci, p_method: "manual" },
       });
 
       report(
@@ -1217,6 +1547,49 @@ async function verify(context) {
           method: "manual",
           user_id: receptionist.userId,
         }),
+      );
+
+      // Ni el admin ni el recepcionista pueden forzar un segundo ingreso.
+      const adminAfterReceptionist = await callRpc({
+        url,
+        publicKey,
+        accessToken,
+        fn: "verify_access",
+        body: { p_ci: memberReceptionist.ci, p_method: "manual" },
+      });
+      report(
+        "A56",
+        "El admin no puede forzar el segundo ingreso del día",
+        adminAfterReceptionist.ok &&
+          adminAfterReceptionist.row?.decision === "denied" &&
+          adminAfterReceptionist.row?.reason === "already_checked_in" &&
+          adminAfterReceptionist.row?.log_id === null
+          ? "PASS"
+          : "FAIL",
+        adminAfterReceptionist.ok
+          ? `${adminAfterReceptionist.row.decision}/${adminAfterReceptionist.row.reason}`
+          : `HTTP ${adminAfterReceptionist.status} ${adminAfterReceptionist.error ?? ""}`.trim(),
+      );
+
+      const receptionistDuplicate = await callRpc({
+        url,
+        publicKey,
+        accessToken: receptionist.accessToken,
+        fn: "verify_access",
+        body: { p_ci: memberAllowed.ci, p_method: "manual" },
+      });
+      report(
+        "A57",
+        "El recepcionista tampoco puede forzar un segundo ingreso del día",
+        receptionistDuplicate.ok &&
+          receptionistDuplicate.row?.decision === "denied" &&
+          receptionistDuplicate.row?.reason === "already_checked_in" &&
+          receptionistDuplicate.row?.log_id === null
+          ? "PASS"
+          : "FAIL",
+        receptionistDuplicate.ok
+          ? `${receptionistDuplicate.row.decision}/${receptionistDuplicate.row.reason}`
+          : `HTTP ${receptionistDuplicate.status} ${receptionistDuplicate.error ?? ""}`.trim(),
       );
     }
   }
@@ -1479,6 +1852,12 @@ async function verify(context) {
     "MANUAL",
     "npm run lint && npm run typecheck && npm run build",
   );
+  report(
+    "U12",
+    "UI: el duplicado muestra rojo, «ACCESO DENEGADO», «El miembro ya se registró hoy», nombre, CI enmascarado y hora del primer ingreso",
+    "MANUAL",
+    "verificar dos veces el mismo CI en /dashboard/access-control",
+  );
 }
 
 async function main() {
@@ -1486,7 +1865,7 @@ async function main() {
 
   if (args.help === "true") {
     console.log(`
-Fit IA — Verificación del control de acceso por CI (spec 03)
+Fit IA — Verificación del control de acceso por CI (specs 03 y 04)
 
   npm run verify:access
   npm run verify:access -- --base-url http://localhost:3000
@@ -1503,10 +1882,10 @@ Argumentos:
   --base-url <url>                          Servidor para probar las rutas sin sesión.
   --keep                                    No borra los datos de prueba.
 
-El script crea dos planes, once miembros con sus suscripciones y una cuenta
-temporal sin perfil, y al terminar elimina todo salvo con --keep. Las RPC se
-ejecutan con el token del usuario real; service_role solo prepara y limpia los
-fixtures y comprueba las restricciones de tabla.
+El script crea dos planes, los miembros necesarios con sus suscripciones y una
+cuenta temporal sin perfil, y al terminar elimina todo salvo con --keep. Las RPC
+se ejecutan con el token del usuario real; service_role solo prepara y limpia
+los fixtures y comprueba las restricciones de tabla.
 `);
     return;
   }
@@ -1568,7 +1947,7 @@ fixtures y comprueba las restricciones de tabla.
     authUserIds: [],
   };
 
-  console.log("\nFit IA — Verificación del control de acceso (spec 03)\n");
+  console.log("\nFit IA — Verificación del control de acceso (specs 03 y 04)\n");
   console.log(`Proyecto:  ${url}`);
   console.log(`Zona:      ${timeZone}`);
   console.log(`Hoy:       ${today}`);

@@ -6,7 +6,7 @@ import { CheckCircle2, XCircle } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { formatISODate } from "@/lib/utils/date";
+import { formatInstantTime, formatISODate } from "@/lib/utils/date";
 import { getInitials } from "@/lib/utils/format";
 import type { AccessVerifyResult } from "@/types/access";
 import { ACCESS_REASON_LABELS } from "@/types/domain";
@@ -68,6 +68,9 @@ export function AccessResult({ result, timezone, onClose }: AccessResultProps) {
 
   const hasMember = Boolean(result.memberName);
 
+  /** Hora del primer ingreso permitido del día; solo existe en un duplicado. */
+  const firstCheckedTime = formatInstantTime(result.firstCheckedAt, timezone);
+
   return (
     <div
       role="alertdialog"
@@ -117,6 +120,12 @@ export function AccessResult({ result, timezone, onClose }: AccessResultProps) {
                 ? "Membresía vigente"
                 : ACCESS_REASON_LABELS[result.reason]}
             </p>
+            {!allowed && result.firstCheckedAt ? (
+              <p className="text-base font-semibold text-white sm:text-lg">
+                Primer ingreso hoy:{" "}
+                <span className="tabular-nums">{firstCheckedTime}</span>
+              </p>
+            ) : null}
           </div>
 
           {hasMember ? (
