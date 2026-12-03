@@ -4,13 +4,15 @@ Sistema de administración y control de acceso para gimnasios: miembros, membres
 clases, reservas, pagos manuales, reportes y verificación de ingreso por dictado de
 Cédula de Identidad.
 
-> Estado actual: **Etapa 3 completa y verificada** (shell del panel, dashboard con
-> estadísticas reales, CRUD de miembros y de planes de membresía). Login real, RLS,
-> roles y rutas protegidas ya probados contra el proyecto Supabase. La única tarea
-> manual pendiente es configurar un servidor SMTP propio para que lleguen los correos
-> de recuperación de contraseña. Las clases, reservas, pagos, control de acceso y
-> reportes llegan en las etapas 4–7. Ver
-> [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md).
+> Estado documentado: **Etapas 1–3 implementadas y clases/reservas desarrolladas en la Etapa 4**.
+> El dashboard, autenticación, RLS, roles, rutas protegidas, CRUD de miembros y planes,
+> clases y reservas están descritos como implementados en este README. Los scripts de
+> verificación de clases y reservas están disponibles más abajo. La configuración SMTP
+> propio sigue pendiente para entregar correos reales de recuperación de contraseña.
+> Pagos, renovaciones, control de acceso, historial de accesos y configuración
+> completa forman parte del trabajo pendiente de las etapas siguientes. Los reportes
+> y la exportación CSV están implementados y se documentan más abajo. Ver
+> [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) y [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md).
 
 ---
 
@@ -49,8 +51,6 @@ Abre [http://localhost:3000](http://localhost:3000).
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Alternativa heredada si el proyecto aún usa anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Solo servidor**: script del primer administrador |
 | `NEXT_PUBLIC_SITE_URL` | URL pública usada en el correo de recuperación de contraseña |
-| `VERIFY_ADMIN_EMAIL` / `VERIFY_ADMIN_PASSWORD` | Opcional: cuenta real para los scripts `verify:*` |
-| `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD` | Opcional: cuenta de recepción para los scripts `verify:*` |
 
 Se requiere **una** de las dos claves públicas (`PUBLISHABLE_KEY` o `ANON_KEY`).
 `.env*` está ignorado por Git (excepto `.env.example`). Nunca expongas
@@ -97,41 +97,38 @@ Se requiere **una** de las dos claves públicas (`PUBLISHABLE_KEY` o `ANON_KEY`)
    límites muy estrictos; la aplicación funciona sin él, pero `/forgot-password` no
    entregará el correo hasta configurarlo.
 
-### Crear usuarios del staff
+### Crear el primer administrador
 
 El registro público está deshabilitado a nivel de producto: los usuarios se crean
-desde el servidor. El script usa la clave `service_role` **únicamente en tu máquina**:
+desde el servidor. El primer administrador se crea con un script que usa la clave
+`service_role` **únicamente en tu máquina**:
 
 ```bash
 # 1) Agrega SUPABASE_SERVICE_ROLE_KEY a .env.local (Settings → API → service_role)
 # 2) Ejecuta el script; la contraseña se solicita de forma oculta
-npm run create-admin                                   # primer administrador
-npm run create-user -- --role receptionist             # recepcionista
+npm run create-admin
 ```
 
 También acepta argumentos:
 
 ```bash
 npm run create-admin -- --email admin@fitia.bo --name "Admin Fit IA"
-npm run create-user -- --role receptionist --email recepcion@fitia.bo --name "Recepción"
 ```
 
 El script:
 
 - crea el usuario en Supabase Auth con `email_confirm: true`;
-- asigna `role: "admin"` o `role: "receptionist"` en `app_metadata` y lo guarda en
-  `gym_users` con un `upsert` idempotente (el alta por Admin API no incluye
-  `app_metadata` en el `INSERT` que dispara `handle_new_user`, así que no se
-  depende del trigger);
-- si el correo ya existe, actualiza la contraseña y el rol.
+- asigna `role: "admin"` en `app_metadata`, que el trigger `handle_new_user`
+  copia a `gym_users`;
+- si el correo ya existe, actualiza la contraseña y promueve el rol a `admin`.
 
-Para ejecutarlo sin interacción puedes definir `STAFF_EMAIL`, `STAFF_NAME` y
-`STAFF_PASSWORD` en `.env.local`; elimina `STAFF_PASSWORD` después de crear la cuenta.
+Para ejecutarlo sin interacción puedes definir `ADMIN_EMAIL`, `ADMIN_NAME` y
+`ADMIN_PASSWORD` en `.env.local`; elimina `ADMIN_PASSWORD` después de crear la cuenta.
 
 > Guarda la contraseña temporal fuera del repositorio y cámbiala en el primer ingreso.
 > El script nunca escribe credenciales en el código ni en Git.
 
-La administración de usuarios desde `/dashboard/users` llegará en la Etapa 7. Nunca se
+Los recepcionistas se crearán desde `/dashboard/users` en la Etapa 7. Nunca se
 permite que un usuario elija su propio rol.
 
 ## Roles y seguridad
@@ -249,179 +246,88 @@ La migración `20261127103000_harden_anon_execute_and_truncate.sql` revoca `EXEC
 de `anon` sobre las RPC y `TRUNCATE` de `authenticated` sobre las tablas. El script
 marca el criterio `H1` como fallo mientras esa migración no esté aplicada.
 
-## Pagos manuales y renovaciones
+## Reportes y exportación CSV
 
-Implementado en la Etapa 5 (ver `specs/02-pagos-manuales-y-renovaciones.md`).
+Implementado en la Etapa 7 (ver `specs/05-reportes-y-exportacion-csv.md`).
 
-- `/dashboard/payments` — listado paginado (15 por página) con búsqueda por miembro
-  o CI y filtros por estado, método y rango de fechas. Las tarjetas muestran los
-  ingresos del día, los del mes, lo pendiente por cobrar y la cantidad de pagos del
-  filtro; los totales se calculan en el servidor y solo suman pagos confirmados.
-- Alta y edición de pagos en efectivo, transferencia bancaria y POS físico, con
-  montos en bolivianos (Bs), concepto obligatorio y fecha máxima el día de hoy según
-  la zona horaria del gimnasio.
-- Confirmar un pendiente muestra el período que se activará antes de ejecutar la
-  RPC. Las notas de un pago confirmado solo las edita el administrador y solo el
-  administrador puede eliminar un pendiente (junto con su suscripción pendiente).
-- `/print/payments/[id]` — comprobante imprimible en A4 y sin sidebar, con número
-  correlativo, datos del gimnasio, miembro, plan, período, método y usuario que
-  registró el pago. Lleva marca de agua cuando el pago sigue pendiente.
-- El perfil del miembro abre el diálogo con el miembro preseleccionado y enlaza el
-  comprobante desde el historial de pagos.
+- `/dashboard/reports` — exclusivo para administradores. Un selector conserva el
+  rango de fechas al cambiar de reporte y una barra de filtros aplica `from`/`to`.
+- Cada reporte combina métricas resumidas, tabla de hasta 100 filas visibles y, si
+  corresponde, gráfico de serie o distribución. Los reportes sin datos muestran un
+  estado vacío propio.
+- La tabla muestra el aviso «Mostrando 100 de N registros» cuando hay más filas; el
+  CSV del mismo rango incluye todas las filas hasta el tope de 20.000.
+- Los reportes 10 y 11 muestran el CI enmascarado, igual que el historial de accesos.
 
-### Reglas de negocio
+### Reportes disponibles
 
-- Un pago `paid` crea en la misma transacción la suscripción `active`, con `paid_at`
-  y `receipt_number` asignados.
-- Un pago `pending` deja la suscripción en `pending`: no habilita reservas ni el
-  control de acceso. Solo `confirm_payment_and_renew` la activa.
-- Confirmar el mismo pago dos veces —incluso en paralelo— devuelve `already_paid` y
-  no crea ni modifica suscripciones.
-- Si el miembro tiene una membresía vigente, la nueva empieza el día siguiente a su
-  `end_date`; si ya venció, empieza hoy en la zona horaria del gimnasio. En ambos
-  casos `end_date = start_date + duration_days` y el historial previo se conserva.
-- Se rechazan fechas futuras, miembros inactivos, planes desactivados y conceptos
-  vacíos. Un plan desactivado después del alta tampoco se puede confirmar.
+| # | Reporte (`?report=`) | Qué muestra |
+| --- | --- | --- |
+| 1 | Miembros registrados (`registered-members`) | Altas con `created_at` en el rango, con serie diaria o mensual. |
+| 2 | Miembros activos (`active-members`) | Fotografía al día `to`: miembros `active` con suscripción `active` de un plan activo y fechas vigentes; distribución por plan. |
+| 3 | Membresías vencidas (`expired-memberships`) | Suscripciones con `end_date` en el rango y ya pasadas, en estado `active` o `expired`; excluye `cancelled` y `pending`; distribución por plan. |
+| 4 | Renovaciones (`renewals`) | Membresías creadas en el rango por un miembro con una membresía anterior; el alta inicial no cuenta. Serie temporal. |
+| 5 | Ingresos económicos (`revenue`) | Solo pagos `paid` por `payment_date`: total en Bs, cantidad, ticket promedio y serie del monto. |
+| 6 | Pagos por método (`payments-by-method`) | Pagos `paid` agrupados en efectivo, transferencia y POS, con cantidad, total y porcentaje; distribución por método. |
+| 7 | Clases realizadas (`completed-classes`) | Sesiones marcadas `completed` por el staff, con reservas y asistencias. |
+| 8 | Reservas (`bookings`) | Reservas cuya sesión pertenece al rango, en cualquier estado, con métricas por estado. |
+| 9 | Asistencia a clases (`class-attendance`) | Sesiones no canceladas y ya ocurridas; tasa `attended / (attended + confirmed)` por clase. |
+| 10 | Ingresos al gimnasio (`gym-entries`) | Un `allowed` por miembro y día: total, promedio diario, día con más ingresos, serie, ranking top 10 y detalle con CI enmascarado. |
+| 11 | Intentos denegados (`denied-access`) | Todos los `denied` del rango: total, motivo más frecuente, miembros afectados, distribución por motivo y detalle con CI enmascarado. |
 
-### Escrituras protegidas
+`already_checked_in` no aparece en el reporte 11 porque la SPEC 04 decidió no registrar
+ese duplicado en `access_logs`.
 
-`register_payment`, `confirm_payment_and_renew`, `update_pending_payment`,
-`set_paid_payment_notes` y `delete_pending_payment` son `SECURITY DEFINER` con
-`EXECUTE` solo para `authenticated` y exigen rol `admin` o `receptionist`. El rol
-`authenticated` perdió `INSERT`/`UPDATE`/`DELETE` directo sobre `payments` y
-`member_memberships`: cualquier intento por PostgREST devuelve `42501`. Editar las
-notas de un pago confirmado y eliminar pendientes están reservados al administrador.
+### Rango de fechas
 
-### Verificar los criterios de la spec de pagos
+- Por defecto, `from = hoy - 29` y `to = hoy`, calculados en la zona horaria de
+  `gym_config` (inicialmente `America/La_Paz`).
+- Ambas fechas son inclusivas. Se exige `from <= to` y un máximo de 366 días.
+- Las columnas `timestamptz` (`members.created_at` y `access_logs.checked_at`) usan
+  `gym_day_bounds`, de modo que un cambio de zona horaria desplaza el inicio y el fin
+  del día sin tocar código.
+- Las series son diarias con 31 días o menos y mensuales con rangos mayores.
+- Un rango inválido, invertido o mayor a 366 días muestra el error de validación y la
+  página vuelve al rango por defecto sin ejecutar la consulta.
 
-`npm run verify:payments` ejercita contra la base real el contrato de las RPC, la
-transaccionalidad del alta, la idempotencia bajo concurrencia, el encadenado de
-períodos, los rechazos de negocio, las escrituras directas y los permisos del
-recepcionista. Crea sus propios fixtures y los elimina al terminar.
+### Exportación CSV
 
-```bash
-VERIFY_ADMIN_EMAIL=admin@fitia.bo \
-VERIFY_ADMIN_PASSWORD='tu-contraseña' \
-VERIFY_RECEPTIONIST_EMAIL=recepcion@fitia.bo \
-VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
-  npm run verify:payments -- --base-url http://localhost:3000
-```
+- Ruta: `GET /api/reports/[report]/export?from=&to=`, con el mismo catálogo cerrado de
+  reportes y el mismo esquema de validación que la página.
+- Permisos: sin sesión responde `401`; sin perfil o con rol distinto de `admin`
+  responde `403`; un slug desconocido o un rango inválido responde `400`.
+- Formato: UTF-8 con BOM, fin de línea `\r\n`, separador `;`, encabezados en español,
+  fechas `dd/mm/aaaa` y montos con coma decimal y sin símbolo.
+- Las celdas con `;`, comillas o saltos de línea se exportan entre comillas dobles; un
+  valor que empieza con `=`, `+`, `-`, `@`, tabulador o retorno se prefija con `'`
+  para evitar inyección de fórmulas.
+- Cabeceras: `Content-Type: text/csv; charset=utf-8`,
+  `Content-Disposition: attachment; filename="reporte-<slug>-<from>_<to>.csv"` y
+  `Cache-Control: no-store`.
+- Tope de 20.000 filas de origen por exportación. Si se supera, el CSV responde `400`
+  con el mensaje «Acota el rango de fechas: el reporte supera las 20.000 filas» y la
+  página deshabilita el botón cuando conoce ese exceso.
 
-- `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD`: comprueba
-  que el recepcionista registra, edita y confirma pagos, pero recibe
-  `insufficient_privilege` al eliminar pendientes o editar notas de confirmados.
-  Sin estas variables los seis chequeos C14 se reportan como `SKIP`.
-- `--base-url`: comprueba que `/print/payments/[id]` redirige a `/login` sin sesión.
-  Si el servidor no está levantado, ese criterio se marca omitido.
-- `--keep`: conserva los datos de prueba e imprime sus ids.
-- Requiere `SUPABASE_SERVICE_ROLE_KEY` solo para crear y limpiar los fixtures; las
-  RPC se ejecutan con el token del usuario real.
-- Los criterios de interfaz (tarjetas, diálogo, comprobante impreso) se listan como
-  `MANUAL`: el script no abre un navegador.
+La restricción de rol vive en la aplicación: la página y el Route Handler verifican
+`admin` en el servidor. No se añadieron permisos ni políticas RLS nuevas; los reportes
+solo leen tablas que el staff ya podía consultar.
 
-## Control de acceso
+### Verificar los reportes y el CSV
 
-Implementado en la Etapa 6 (ver `specs/03-control-de-acceso.md` y
-`specs/04-un-ingreso-permitido-por-dia.md`).
-
-- `/dashboard/access-control` — pantalla de recepción con reloj en la zona horaria
-  del gimnasio, botón grande de micrófono, campo de CI editable, teclado numérico
-  manual y modo de pantalla completa. El dictado solo llena el campo: la
-  verificación siempre es un acto explícito del recepcionista. No se guardan
-  audios ni se usa biometría de voz.
-- El parser de números dictados en español solo rellena el campo cuando la
-  interpretación es única. Si el navegador no soporta Web Speech API, el flujo
-  manual sigue completo. Puedes validar el parser con `npm run check:spoken-ci`.
-- `/dashboard/access-history` — historial paginado (20 por página) con filtros por
-  rango de fechas, resultado, método y texto (nombre o CI), contadores de hoy y
-  estado vacío. Los horarios se muestran en la zona del gimnasio y el CI siempre
-  aparece enmascarado.
-- El resultado se muestra a pantalla completa en verde o rojo con el motivo exacto,
-  los datos mínimos del miembro y una cuenta atrás de 8 segundos. Se puede cerrar
-  con «Nuevo ingreso» o con Esc.
-- Si el miembro ya ingresó hoy, el segundo intento se muestra en rojo con «ACCESO
-  DENEGADO», el mensaje «El miembro ya se registró hoy», su nombre, el CI enmascarado
-  y la hora del primer ingreso (`Primer ingreso hoy: HH:MM:SS`).
-
-### Reglas de seguridad
-
-`verify_access(p_ci, p_method)` es `SECURITY DEFINER` con `EXECUTE` solo para
-`authenticated` y exige rol `admin` o `receptionist`. Normaliza el CI a dígitos,
-evalúa identidad, estado del miembro, suscripción y plan con la zona horaria del
-gimnasio, y registra el intento en `access_logs` dentro de la misma transacción.
-La precedencia es identidad y membresía primero: `invalid_ci`, `ci_not_found`,
-`member_inactive`, `membership_disabled`, `membership_pending`,
-`membership_not_started`, `membership_expired`, `no_membership` y, solo cuando la
-membresía autoriza el ingreso, `already_checked_in`.
-
-- La respuesta nunca incluye el CI completo: solo los últimos 3 dígitos.
-- `access_logs` no tiene columna de CI y `authenticated` perdió
-  `INSERT`/`UPDATE`/`DELETE`: cualquier escritura directa devuelve `42501`.
-- Un intento `invalid_ci` deja `member_id` nulo y no guarda el número.
-- `verify_access` no modifica `member_memberships` ni `payments`; una suscripción
-  vencida se reporta como tal sin normalizar su estado.
-- Ni el admin ni el recepcionista pueden forzar un segundo ingreso: ambos reciben
-  `already_checked_in` y no existe una acción de excepción.
-- La interfaz `AccessGate` queda desacoplada para una futura integración con
-  torniquetes, pero hoy no simula ninguna apertura física.
-
-### Un ingreso permitido por miembro y día
-
-- Un miembro puede tener un único `allowed` por día del gimnasio (de 00:00 a 23:59
-  en `gym_config.timezone`). El segundo intento devuelve `denied`/`already_checked_in`
-  con `log_id = null` y `first_checked_at` con la hora del primer ingreso.
-- La membresía siempre gana sobre el duplicado: si está vencida, desactivada,
-  pendiente o todavía no vigente, el motivo mostrado es el de la membresía.
-- Solo un `allowed` consume el cupo diario. Un intento denegado no lo consume, así
-  que el miembro puede corregir su situación y volver a intentar el mismo día.
-- El día se calcula con `gym_day_bounds(v_today)`, la misma función que usa el
-  historial. Un `allowed` de ayer no bloquea; uno exactamente en el inicio del día
-  sí cuenta y uno en el inicio del día siguiente no cuenta para hoy.
-- La fila del miembro se bloquea con `for update` durante la verificación: dos
-  solicitudes simultáneas producen un `allowed`, un `already_checked_in` y una sola
-  fila `allowed`. Los miembros distintos no se bloquean entre sí.
-- Los `allowed` registrados antes del despliegue dentro del día actual sí bloquean
-  el segundo intento; no se borra ningún dato histórico. Es el comportamiento
-  esperado y el historial sigue siendo la fuente de verdad.
-- El historial y los contadores no muestran el duplicado porque no se registra.
-
-> **Excepción de auditoría (SPEC 04):** el segundo intento del día no se inserta en
-> `access_logs`, a diferencia del resto de intentos. Se aparta del `AGENTS.md` §13 y
-> de la SPEC 03 por decisión explícita aprobada en la SPEC 04. `already_checked_in`
-> sigue en el catálogo de `access_logs_reason_check`, de modo que una spec futura
-> puede empezar a registrarlo sin migrar el `CHECK`.
-
-### Verificar los criterios de la spec de acceso
-
-`npm run verify:access` ejercita contra la base real el contrato de la RPC, la
-precedencia de motivos, el enmascarado, el registro de cada intento, el límite de un
-ingreso permitido por miembro y día (duplicado sin fila, hora del primer ingreso,
-precedencia de membresía, ingreso de ayer y límites del día), la concurrencia, la
-inmutabilidad de membresías/pagos, las escrituras directas, los permisos de anon,
-recepcionista y cuentas sin perfil, y las consultas del historial. Crea sus propios
-fixtures y los elimina al terminar.
+`npm run verify:reports` crea fixtures reales con `service_role` (planes, miembros,
+suscripciones, pagos pagados y pendientes, una clase con sesiones, reservas y
+`access_logs` permitidos y denegados), ejecuta los 11 agregadores y el serializador
+CSV, comprueba cada definición de la spec y elimina todo al terminar.
 
 ```bash
-VERIFY_ADMIN_EMAIL=admin@fitia.bo \
-VERIFY_ADMIN_PASSWORD='tu-contraseña' \
-VERIFY_RECEPTIONIST_EMAIL=recepcion@fitia.bo \
-VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
-  npm run verify:access -- --base-url http://localhost:3000
+npm run verify:reports
+npm run verify:reports -- --keep
 ```
 
-- `VERIFY_RECEPTIONIST_EMAIL` / `VERIFY_RECEPTIONIST_PASSWORD`: comprueba que el
-  recepcionista puede verificar accesos, que el log guarda su `user_id` y que no
-  puede escribir `access_logs` directamente ni forzar un segundo ingreso del día.
-  Sin estas variables los chequeos A33–A35, A56 y A57 se reportan como `SKIP`.
-- `--base-url`: comprueba que `/dashboard/access-control` y
-  `/dashboard/access-history` redirigen a `/login` sin sesión. Si el servidor no
-  está levantado, esos criterios se marcan omitidos.
-- `--keep`: conserva los datos de prueba e imprime sus ids.
-- Requiere `SUPABASE_SERVICE_ROLE_KEY` solo para crear y limpiar los fixtures y
-  comprobar las restricciones de tabla; las RPC se ejecutan con el token del
-  usuario real.
-- Los criterios de interfaz (micrófono, resultado, historial, sidebar) y la
-  validación del parser se listan como `MANUAL`: el script no abre un navegador.
+- No requiere una cuenta admin: los agregadores y el serializador son funciones puras.
+- `--keep`: conserva los fixtures e imprime sus identificadores.
+- Requiere `NEXT_PUBLIC_SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` en `.env` o
+  `.env.local`; la clave de servicio nunca sale de este proceso de Node.
 
 ## Scripts
 
@@ -432,13 +338,10 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 | `npm run start` | Servidor de producción |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Verificación de tipos (`tsc --noEmit`) |
-| `npm run create-admin` | Crea o promueve un administrador |
-| `npm run create-user` | Crea o promueve un usuario (`--role admin\|receptionist`) |
+| `npm run create-admin` | Crea o promueve el primer administrador |
 | `npm run check-booking-concurrency` | Prueba de concurrencia del cupo de reservas |
-| `npm run check:spoken-ci` | Valida el parser de números dictados en español |
 | `npm run verify:classes-bookings` | Verificación end-to-end de clases y reservas |
-| `npm run verify:payments` | Verificación end-to-end de pagos y renovaciones |
-| `npm run verify:access` | Verificación end-to-end del control de acceso |
+| `npm run verify:reports` | Verificación de los 11 reportes y del CSV |
 
 ## Rutas
 
@@ -455,10 +358,8 @@ VERIFY_RECEPTIONIST_PASSWORD='su-contraseña' \
 | `/dashboard/memberships` | Admin y recepcionista (solo admin edita) | Planes y conteos |
 | `/dashboard/classes` | Admin y recepcionista (solo admin edita) | Calendario, catálogo y sesiones |
 | `/dashboard/bookings` | Admin y recepcionista | Listado de reservas y acciones |
-| `/dashboard/payments` | Admin y recepcionista (solo admin elimina y edita notas) | Pagos, filtros y confirmación |
-| `/dashboard/access-control` | Admin y recepcionista | Recepción, dictado de CI y verificación |
-| `/dashboard/access-history` | Admin y recepcionista | Historial de intentos y filtros |
-| `/print/payments/[id]` | Admin y recepcionista | Comprobante imprimible |
+| `/dashboard/reports` | Solo admin | 11 reportes con filtros y exportación |
+| `/api/reports/[report]/export` | Solo admin | CSV del reporte y rango |
 
 ## Estructura
 
@@ -488,15 +389,15 @@ supabase/
   migrations/           SQL versionado
   seed.sql              seed opcional (sin datos ficticios por defecto)
 scripts/
-  create-user.mjs       usuarios del staff, admin o recepcionista (service_role, solo servidor)
+  create-admin.mjs      primer administrador (service_role, solo servidor)
   check-booking-concurrency.mjs  prueba de concurrencia del cupo
-  verify-classes-bookings.mjs    verificación end-to-end de clases y reservas
-  verify-payments.mjs            verificación end-to-end de pagos y renovaciones
-  verify-access.mjs              verificación end-to-end del control de acceso
-  check-spoken-ci.mjs            casos del parser de dictado de CI
 ```
 
 ## Documentación
 
-- [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) — etapas, arquitectura y criterios.
-- [`AGENTS.md`](./AGENTS.md) — especificación funcional completa.
+- [`AGENTS.md`](./AGENTS.md) — instrucciones permanentes para OpenCode.
+- [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) — etapas, progreso y pendientes generales.
+- [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md) — alcance funcional y reglas de negocio.
+- [`docs/DATABASE.md`](./docs/DATABASE.md) — modelo de datos, relaciones, restricciones y RLS.
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — capas, estructura y flujos de la aplicación.
+- [`docs/TESTING.md`](./docs/TESTING.md) — comandos, pruebas y criterios de verificación.

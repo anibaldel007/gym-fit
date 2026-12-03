@@ -97,10 +97,10 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_ROLES,
   },
   {
-    kind: "upcoming",
+    kind: "link",
+    href: "/dashboard/reports",
     label: "Reportes",
     icon: BarChart3,
-    stage: "Etapa 7",
     roles: ADMIN_ONLY,
   },
   {

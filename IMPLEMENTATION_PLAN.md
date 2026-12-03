@@ -375,6 +375,9 @@ funciona sin reconocimiento de voz.
 
 ### ETAPA 7 — Reportes, configuración y gestión de usuarios
 
+**Specs:** `specs/05-reportes-y-exportacion-csv.md` (reportes y CSV). La configuración
+del gimnasio (SPEC 06) y la gestión de usuarios (SPEC 07) siguen pendientes de especificar.
+
 - Módulo de reportes: 11 reportes del contrato, filtros por rango de fechas, tablas +
   gráficos y exportación CSV vía Route Handler (con verificación de sesión/rol).
 - Ranking de miembros con más asistencias y estadísticas históricas de accesos,
@@ -382,6 +385,28 @@ funciona sin reconocimiento de voz.
 - Configuración del gimnasio (nombre, dirección, teléfono, email, timezone, horarios),
   editable solo por admin.
 - Gestión de usuarios (admin): crear recepcionista, cambiar rol, activar/desactivar.
+
+- [x] **SPEC 05** — Migración `20261202120000_report_indexes.sql` con índices para
+  `members.created_at`, `member_memberships.created_at` y `bookings.class_session_id`
+  (incluye reservas canceladas).
+- [x] **SPEC 05** — `/dashboard/reports` solo para admin, con selector de los 11
+  reportes, rango compartido `?from=&to=`, métricas, tabla de 100 filas, gráficos y
+  ranking top 10; rango por defecto de 30 días y máximo de 366.
+- [x] **SPEC 05** — Servicio `src/services/reports.ts` con consultas paginadas y tope de
+  20.000 filas, agregadores puros en `src/lib/reports/aggregate.ts` y serializador CSV
+  en `src/lib/reports/csv.ts`; `timestamptz` filtrados con `gym_day_bounds` y CI
+  enmascarado en los reportes 10 y 11.
+- [x] **SPEC 05** — Route Handler `/api/reports/[report]/export` con sesión y rol
+  `admin` (`401`/`403`/`400`), CSV UTF-8 con BOM, `;`, coma decimal, citado y
+  anti-fórmulas; tope de 20.000 filas.
+- [x] **SPEC 05** — Enlace «Reportes» en el sidebar solo para admin y sección
+  «Reportes y exportación CSV» en `README.md`.
+- [x] **SPEC 05** — Script `npm run verify:reports` con fixtures propios, comprobación
+  de las 11 definiciones y del CSV, y limpieza verificada.
+
+**Verificación SPEC 05:** `npm run verify:reports` → 36 PASS · 0 FAIL;
+`npm run lint`, `npm run typecheck` y `npm run build` sin errores. Detalle en la
+sección «Reportes y exportación CSV» de `README.md`.
 
 **Criterios:** reportes calculados con datos reales; CSV correcto; configuración aplicada
 a las validaciones de fecha.
